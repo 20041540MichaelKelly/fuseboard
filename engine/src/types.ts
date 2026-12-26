@@ -43,6 +43,8 @@ export interface Decl {
   /** Where it calls the built-in fetch. */
   fetches: { at: number; end: number }[];
   async: boolean;
+  /** 'use server' or 'use cache' written inside the function itself. */
+  directive?: string;
   shape: () => string;
   /** The signature word for word, where it says more than its types can be asked for later (generics, `x is Y`). */
   header?: string;

@@ -21,12 +21,16 @@ edit('components/Counter.tsx', 'How many would you like?', 'How many shall we se
 git('commit', '-qam', 'Friendlier question (#1)');
 edit('app/about/page.tsx', '<h1>About us</h1>', '<h1>Who we are</h1>');
 git('commit', '-qam', 'Rename the about page (#2)');
+edit('lib/actions.ts', '/about?welcome=', '/about?hello=');
+git('commit', '-qam', 'Say hello instead (#3)');
+edit('app/about/page.tsx', "redirect(`/products/${form.get('id')}`)", "redirect(`/products/${form.get('id')}?found`)");
+git('commit', '-qam', 'Mark what was searched for (#4)');
 fs.symlinkSync(path.join(here, 'node_modules'), path.join(repo, 'node_modules'));
 
 const { board } = build(repo, out);
 fs.cpSync(path.join(here, 'node_modules'), path.join(out, 'node_modules'), { recursive: true });
 console.log(board.fuses.map((f) => `${f.id}${f.locked ? ' (fixed: ' + f.locked + ')' : ''}`).join('\n'));
-execFileSync('node', ['node_modules/next/dist/bin/next', 'build'], { cwd: out, stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, NEXT_TELEMETRY_DISABLED: '1' } });
+try { execFileSync('node', ['node_modules/next/dist/bin/next', 'build'], { cwd: out, encoding: 'utf8', stdio: 'pipe', env: { ...process.env, NEXT_TELEMETRY_DISABLED: '1' } }); } catch (e) { console.error(e.stdout, e.stderr); process.exit(1); }
 
 let answering = true;
 const reviews = http.createServer((_, res) => { if (!answering) { res.statusCode = 503; return res.end(); } res.setHeader('content-type', 'application/json'); res.end('["Warm","Worth it"]'); });
@@ -70,6 +74,24 @@ try {
   await flip();
   assert.match((await get('/about')).text, /Who we are/);
   assert.equal((await fetch(base + '/fuseboard-refresh', { method: 'POST' })).status, 404, 'nobody outside can empty the cache');
+
+  // A form, sent the way a browser does before any script has loaded.
+  const send = async (page = '/products/7', fields = { email: 'una@example.com' }) => {
+    const id = (await get(page)).text.match(/name="(\$ACTION_ID_\w+)"/)[1];
+    const form = new FormData();
+    for (const [k, v] of Object.entries({ [id]: '', ...fields })) form.set(k, v);
+    const r = await fetch(base + page, { method: 'POST', body: form, redirect: 'manual', headers: { origin: base } });
+    return `${r.status} ${r.headers.get('location') ?? ''}`;
+  };
+  assert.equal(await send(), '303 /about?hello=una%40example.com');
+  assert.equal(await send('/about', { id: '7' }), '303 /products/7?found', 'one written inside a page works too');
+  await flip('3', '4');
+  assert.equal(await send('/about', { id: '7' }), '303 /products/7');
+  assert.equal(await send(), '303 /about?welcome=una%40example.com', 'a server action follows its merge');
+  await flip('endpoint-subscribe');
+  assert.match(await send(), /^500/, 'and can be switched off');
+  await flip();
+  assert.equal(await send(), '303 /about?hello=una%40example.com');
 
   answering = false;
   for (let i = 0; i < 4; i++) { page = await get('/products/7'); assert.equal(page.status, 200); assert.match(seen(page.text), /End of page/); assert.doesNotMatch(seen(page.text), /Warm/); }

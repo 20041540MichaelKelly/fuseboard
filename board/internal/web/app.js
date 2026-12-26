@@ -1,7 +1,7 @@
 import { happened, mountBoard } from './board.js';
 
 const $ = (id) => document.getElementById(id);
-let board = '', view = null, ui = null, feed = null, me = null;
+let board = '', view = null, ui = null, feed = null, me = null, asked = 0, again = 0;
 
 async function ask(path, body) {
   const r = await fetch('/v1/' + path, { method: body === undefined ? 'GET' : 'POST', headers: { 'content-type': 'application/json', 'x-fuseboard': '1' }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -11,10 +11,13 @@ async function ask(path, body) {
   return j;
 }
 
-function gate() { $('gate').hidden = false; $('past').hidden = true; $('board').replaceChildren(); $('board').className = ''; $('out').hidden = true; feed?.close(); ui = null; $('token').focus(); }
+function gate() { $('gate').hidden = false; $('past').hidden = true; $('board').replaceChildren(); $('board').className = ''; $('out').hidden = true; $('line').textContent = ''; feed?.close(); clearTimeout(again); ui = null; asked++; $('token').focus(); }
 
 async function refresh() {
-  view = await ask(`boards/${board}?events=60`);
+  const turn = ++asked, of = board;
+  const got = await ask(`boards/${of}?events=60`);
+  if (turn !== asked || of !== board) return; // a later question has been asked, and its answer is the one to show
+  view = got;
   view.build ??= { app: { name: board }, fuses: [] };
   if (!ui) {
     ui = mountBoard($('board'), {
@@ -24,17 +27,23 @@ async function refresh() {
   } else ui.draw();
   $('log').replaceChildren(...view.history.map((h) => Object.assign(document.createElement('li'), { textContent: happened(h, view.build.fuses) })));
   $('past').hidden = !view.history.length;
-  $('line').textContent = `${view.listening} listening`;
+  $('line').textContent = view.listening ? `${view.listening} ${view.listening === 1 ? 'copy' : 'copies'} of the app listening` : 'No app is listening yet';
 }
 
 function follow() {
-  feed?.close();
+  feed?.close(); clearTimeout(again);
   feed = new EventSource(`/v1/boards/${board}/live`);
   feed.onmessage = () => { refresh().catch(() => {}); };
-  feed.onerror = () => { $('line').textContent = 'Reconnecting. Your apps keep the last settings they were given.'; };
+  feed.onerror = () => {
+    $('line').textContent = 'Reconnecting. Your apps keep the last settings they were given.';
+    if (feed.readyState !== EventSource.CLOSED) return;
+    // The browser has given up, most likely because the sign-in ran out. Asking shows which it is.
+    clearTimeout(again);
+    again = setTimeout(() => { refresh().then(follow, () => { if ($('gate').hidden) follow(); }); }, 3000);
+  };
 }
 
-async function open(name) { board = name; ui = null; $('title').textContent = name.split('/')[0]; document.title = `${name}: Fuseboard`; history.replaceState(null, '', '#' + name.replace('/', '-')); follow(); await refresh(); }
+async function open(name) { board = name; ui = null; $('title').textContent = name.split('/')[0]; document.title = `${name}: Fuseboard`; history.replaceState(null, '', '#' + name); follow(); await refresh(); }
 
 async function start() {
   try { me = await ask('me'); } catch { return; }
@@ -43,7 +52,7 @@ async function start() {
   $('boards').replaceChildren(...all.map((b) => new Option(b.name + (b.tripped ? ` (${b.tripped} tripped)` : b.off ? ` (${b.off} off)` : ''), b.name)));
   $('boards').parentElement.hidden = all.length < 2;
   if (!all.length) { $('line').textContent = 'No builds have been sent here yet. Run fuseboard publish from a build.'; return; }
-  const wanted = all.find((b) => b.name.replace('/', '-') === location.hash.slice(1)) ?? all[0];
+  const wanted = all.find((b) => b.name === location.hash.slice(1)) ?? all[0];
   $('boards').value = wanted.name;
   await open(wanted.name);
 }

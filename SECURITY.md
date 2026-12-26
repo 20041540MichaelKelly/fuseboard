@@ -9,14 +9,15 @@
 | app | hear about changes, and report crashes and services that stop answering |
 | publisher | send a new build's list of switches |
 
-Each token has one role and a list of boards. An app's token can't flip a switch, but it can report a crash, which turns a merge off. Treat it as a secret.
+Each token has one role and a list of boards. An app's token can't flip a switch, but it can report a crash, which turns a merge off. Treat it as a secret. Someone who can make new code crash three times in a minute, with odd input say, can also trip that one merge. The code from before it then runs.
 
 ## What the board does
 
 - Tokens are 32 random bytes. Only their SHA-256 is kept.
 - People swap a token for a cookie that scripts can't read. It lasts 12 hours. Taking someone out of the tokens file signs them out within about two seconds.
 - Changes made with the cookie also need a header that another site can't add.
-- It refuses to listen beyond the local machine without a tokens file.
+- It refuses to listen beyond the local machine without a tokens file. Without one it also ignores requests sent by other websites open in your browser.
+- `GET /metrics` shows numbers only for the boards the token may look at, so give Prometheus a viewer token.
 - Every change is saved to disk before it takes effect, on a line that carries the hash of the line before it. `fuseboard-board verify` finds any line that was edited, moved or removed.
 
 ## What it doesn't do

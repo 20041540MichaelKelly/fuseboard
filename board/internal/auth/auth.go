@@ -10,7 +10,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -82,6 +84,37 @@ func (w Who) May(do Can, board string) bool {
 
 // ErrUnknown means nobody we know.
 var ErrUnknown = errors.New("this needs a token")
+
+// ErrElsewhere means a web page from somewhere else is trying to use a board that has no tokens.
+var ErrElsewhere = errors.New("this board has no tokens, so it only answers this machine")
+
+// fromHere keeps other websites away from a board with no tokens. Any page open in a browser on this machine can send
+// requests to it, and a page can even point a name of its own at this machine so that it looks like the same site.
+func fromHere(r *http.Request) bool {
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.ToLower(strings.TrimSuffix(strings.Trim(host, "[]"), "."))
+	private := !strings.Contains(host, ".") || net.ParseIP(host) != nil
+	for _, end := range []string{".localhost", ".local", ".internal"} { // names nobody can register
+		private = private || strings.HasSuffix(host, end)
+	}
+	if !private {
+		return false
+	}
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "", "same-origin", "none":
+	default:
+		return false
+	}
+	from := r.Header.Get("Origin")
+	if from == "" {
+		return true
+	}
+	u, err := url.Parse(from)
+	return err == nil && strings.EqualFold(u.Host, r.Host)
+}
 
 const (
 	cookie  = "fuseboard"
@@ -175,6 +208,9 @@ func Make() string {
 // Check works out who sent a request.
 func (k *Keeper) Check(r *http.Request) (Who, error) {
 	if k.file == "" {
+		if !fromHere(r) {
+			return Who{}, ErrElsewhere
+		}
 		return Who{Name: "someone at this machine", Role: Operator}, nil
 	}
 	if t, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {

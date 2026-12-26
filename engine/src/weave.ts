@@ -1,12 +1,14 @@
 // Writes the source back out with both versions of everything a switchable merge changed.
-import path from 'node:path';
 import MagicString from 'magic-string';
 import type { Decl, FileInfo, Ref } from './types.js';
 import type { Plan } from './plan.js';
 import type { Door, Gate, Survey } from './survey.js';
+import { layout, type Layout } from './layout.js';
+
+export const layoutOf = (p: Plan): Layout => layout(p.scanner.repo, p.tree, (f) => p.read(f));
 
 /** Returns the files that had to change, by path. Everything else in the repo is left exactly as it is. */
-export function weave(p: Plan, s: Survey | null = null): Map<string, string> {
+export function weave(p: Plan, s: Survey | null = null, l: Layout = layoutOf(p)): Map<string, string> {
   const { live, head } = p;
   const files = new Map<string, string>();
   const gatesOf = (key: string): Gate[] => s?.gates.get(key) ?? [];
@@ -52,9 +54,10 @@ export function weave(p: Plan, s: Survey | null = null): Map<string, string> {
     const info: FileInfo = head.get(file) || { file, text: '', decls: new Map(), effects: [], exports: [], imports: new Map(), top: new Set(), directive: null, directives: 0 };
     const side = s?.side(file) ?? 'client';
     const doors = s?.doors.get(file) ?? [];
-    // Everything a 'use server' file exports has to be async.
-    const fnWord = info.directive === 'use server' ? 'async function' : 'function';
+    // Everything a 'use server' or 'use cache' file exports has to be async, and may not mention `this` or `arguments`.
+    const strict = /^use (server|cache)/.test(info.directive ?? '');
     const typed = /\.[cm]?tsx?$/.test(file);
+    const requires = l.requires(file, retained.get(file)?.flatMap((k) => versionsOf(k).flatMap((v) => v.d?.text ?? []))[0]);
     const ms = new MagicString(info.text || ' ');
     const added = new Map<string, string>(); // local name -> import line
     let usesReact = false, usesCore = false, usesServer = false, touched = false;
@@ -65,7 +68,7 @@ export function weave(p: Plan, s: Survey | null = null): Map<string, string> {
     const addImport = (local: string, what: string, spec: string): string => {
       const from = JSON.stringify(spec);
       for (let name = local, k = 1; ; name = `${local}$${k++}`) {
-        const l = what === '*' ? `import * as ${name} from ${from};` : what === 'default' ? `import ${name} from ${from};` : `import { ${what === name ? name : `${what} as ${name}`} } from ${from};`;
+        const l = requires ? `const ${what === '*' ? name : `{ ${what === name ? name : `${what}: ${name}`} }`} = require(${from});` : what === '*' ? `import * as ${name} from ${from};` : what === 'default' ? `import ${name} from ${from};` : `import { ${what === name ? name : `${what} as ${name}`} } from ${from};`;
         const mine = added.get(name);
         if (mine === l) return name;
         if (mine === undefined && !info.top.has(name)) { added.set(name, l); return name; }
@@ -80,10 +83,10 @@ export function weave(p: Plan, s: Survey | null = null): Map<string, string> {
         return r.shorthand ? `${r.name}: ${text}` : text;
       }
       let name = r.name;
-      if (r.imp) {
+      if (r.imp && r.imp.local !== 'require') {
         const now = info.imports.get(r.imp.local);
         if (own && !(now && now.from === r.imp.from && now.what === r.imp.what)) name = addImport(r.imp.local, r.imp.what, r.imp.spec);
-      } else if (r.target && !r.viaNamespace) name = outName(r.target);
+      } else if (r.target === `${file}::${r.name}` && !r.viaNamespace) name = outName(r.target);
       return name === r.name ? null : r.shorthand ? `${r.name}: ${name}` : name;
     };
 
@@ -133,7 +136,7 @@ export function weave(p: Plan, s: Survey | null = null): Map<string, string> {
       const [floor, ...rest] = picks as [Pick, ...Pick[]];
       const field = last.form.endsWith('field'), getter = last.form.endsWith('getter');
       const args = field ? 'a' : 'arguments';
-      const absent = cls.super && !last.short!.startsWith('#') ? (getter ? `super.${last.short}` : `super.${last.short}?.apply(this, ${args})`) : `__f.gone(${JSON.stringify(last.name)}, ${JSON.stringify(rest[0]?.id)})`;
+      const absent = cls.super && !last.short!.startsWith('#') ? (getter ? `super.${last.short}` : `super.${last.short}?.apply(this, ${args})`) : getter ? 'undefined' : `__f.gone(${JSON.stringify(last.name)}, ${JSON.stringify(rest[0]?.id)})`;
       const use = (x: Pick): string => {
         if (!x.d) return absent;
         const it = `this.${x.as}`;
@@ -183,12 +186,14 @@ export function weave(p: Plan, s: Survey | null = null): Map<string, string> {
           out.push(`${last.exported ? 'export ' : ''}function ${name}$v() {\n  return ${chain};\n}`);
           out.push(`${last.isDefault ? 'export default' : (last.exported ? 'export ' : '') + `const ${name} =`} ${picks.findLast((x) => x.d)!.as};`);
         } else {
-          const chain = newest.map((x) => `__f.on(${q(x.id)}) ? ${x.d ? `__f.${x.d.async ? 'runAsync' : 'run'}(${q(x.id)}, ${x.as}, this, arguments)` : none(x.id)}\n    : `).join('');
+          const plain = strict || !!last.directive, self = plain ? 'undefined' : 'this', args = plain ? 'a' : 'arguments';
+          const fnWord = strict || last.directive ? 'async function' : 'function';
+          const chain = newest.map((x) => `__f.on(${q(x.id)}) ? ${x.d ? `__f.${x.d.async ? 'runAsync' : 'run'}(${q(x.id)}, ${x.as}, ${self}, ${args})` : none(x.id)}\n    : `).join('');
           // Whoever imports it still sees its real type.
           const real = `typeof ${picks.findLast((x) => x.d)!.as}`;
           const type = typed && fnWord === 'function' ? `${pub}function ${name}${last.header ?? `(...a: Parameters<${real}>): ReturnType<${real}>`};\n` : '';
-          const body = seal(`${chain}${floor.d ? `${floor.as}.apply(this, arguments)` : none(rest[0]?.id)}`, gates, last.async, 'arguments');
-          out.push(`${type}${pub}${fnWord} ${name}(${typed ? 'this: any' : ''})${typed ? ': any' : ''} {\n  return ${body};\n}`);
+          const body = seal(`${chain}${floor.d ? `${floor.as}.apply(${self}, ${args})` : none(rest[0]?.id)}`, gates, last.async, args);
+          out.push(`${type}${pub}${fnWord} ${name}(${plain ? `...a${typed ? ': any[]' : ''}` : typed ? 'this: any' : ''})${!typed ? '' : fnWord === 'function' ? ': any' : ': Promise<any>'} {\n${last.directive === 'use server' ? "  'use server';\n" : ''}  return ${body};\n}`);
         }
       }
       if (last.exported && !last.isDefault && name !== key.split('::')[1]) out.push(`export { ${name} as ${key.split('::')[1]} };`);
@@ -220,15 +225,16 @@ export function weave(p: Plan, s: Survey | null = null): Map<string, string> {
     for (const key of retained.get(file) || []) { ms.append('\n\n' + block(key)); touched = true; }
     if (!touched) continue;
 
-    const up = path.posix.relative(path.posix.dirname(file), '.fuseboard') || '.';
-    const at = up.startsWith('../') ? up : './' + up;
     const lines = [...added.values()];
-    if (usesCore) lines.push(`import * as __f from "${at}/runtime.js";`);
-    if (usesReact) lines.push(`import * as __r from "${at}/react.js";`);
-    if (usesServer) lines.push(`import * as __s from "${at}/server.js";`);
+    if (usesCore) lines.push(l.load(file, '__f', 'runtime'));
+    if (usesReact) lines.push(l.load(file, '__r', 'react'));
+    if (usesServer) lines.push(l.load(file, '__s', 'server'));
     const bang = info.text.startsWith('#!') ? info.text.indexOf('\n') + 1 : 0;
-    ms.appendLeft(Math.max(info.directives, bang), `${info.directives ? '\n' : ''}// @ts-nocheck\n${lines.join('\n')}\n`);
-    files.set(file, ms.toString().trimStart());
+    ms.appendLeft(Math.max(info.directives, bang), `${info.directives ? '\n' : ''}${lines.join('\n')}\n`);
+    // The compiler only takes this line at the very top, before any 'use client'.
+    const text = ms.toString().trimStart();
+    const first = bang ? text.indexOf('\n') + 1 : 0;
+    files.set(file, `${text.slice(0, first)}// @ts-nocheck\n${text.slice(first)}`);
   }
   return files;
 }

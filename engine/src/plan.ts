@@ -15,6 +15,8 @@ export interface Plan {
   tree: Tree;
   cache: Map<string, string>;
   scanner: Scanner;
+  /** What a file of the last commit says. */
+  read(file: string): string | undefined;
   idOf(by: number): string;
   kindOf(key: string): Kind | undefined;
 }
@@ -203,12 +205,17 @@ export function plan(repo: string, opts: Options = {}): Plan {
       locked: locks[k]![0] ?? null, reasons: locks[k]!, changes: names,
     };
   });
-  return { base, list, fuses, head, live, tree: trees[n]!, cache, scanner, idOf, kindOf };
+  const read = (file: string): string | undefined => { const id = trees[n]!.get(file); return id === undefined ? undefined : blobs(repo, [id], cache).get(id); };
+  return { base, list, fuses, head, live, tree: trees[n]!, cache, scanner, read, idOf, kindOf };
 }
 
 function packages(a: string | undefined, b: string | undefined, say: (why: string) => void): void {
-  const read = (t: string | undefined): { dependencies?: Record<string, string> } => { try { return JSON.parse(t || '{}'); } catch { return {}; } };
+  const read = (t: string | undefined): Record<string, unknown> & { dependencies?: Record<string, string> } => { try { return JSON.parse(t || '{}'); } catch { return {}; } };
   const x = read(a), y = read(b);
+  // These decide what gets loaded, so an old version of the code can't be trusted to work with the new ones.
+  for (const field of ['type', 'main', 'module', 'browser', 'exports', 'imports', 'sideEffects', 'overrides', 'resolutions', 'pnpm']) {
+    if (a && b && JSON.stringify(x[field]) !== JSON.stringify(y[field])) say(`changes "${field}" in package.json`);
+  }
   for (const [name, v] of Object.entries(x.dependencies || {})) {
     const w = y.dependencies?.[name];
     if (w !== v) say(w ? `moves ${name} from ${v} to ${w}` : `removes the package ${name}`);

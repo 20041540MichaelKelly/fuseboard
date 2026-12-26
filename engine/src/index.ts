@@ -1,9 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { plan, type Plan } from './plan.js';
 import { survey, type Survey } from './survey.js';
-import { weave } from './weave.js';
+import { layoutOf, weave } from './weave.js';
+import type { Place } from './layout.js';
 import type { Fuse, Options } from './types.js';
 
 export { plan, survey, weave };
@@ -27,7 +29,8 @@ export function read(repo: string, opts: Options = {}): { plan: Plan; survey: Su
 export function build(repo: string, out: string, opts: Options = {}): { board: BoardFile; files: Map<string, string>; plan: Plan; survey: Survey; install: boolean } {
   repo = path.resolve(repo); out = path.resolve(out);
   const { plan: p, survey: s, board } = read(repo, opts);
-  const files = weave(p, s);
+  const l = layoutOf(p);
+  const files = weave(p, s, l);
   const next = nextHomes(p);
   if (out !== repo) {
     fs.rmSync(out, { recursive: true, force: true });
@@ -60,11 +63,26 @@ export function build(repo: string, out: string, opts: Options = {}): { board: B
 
   const slim = board.fuses.map((f) => ({ id: f.id, label: f.label, type: f.type, needs: f.needs, locked: !!f.locked }));
   const browser = next.length ? '/.fuseboard/state' : null;
-  for (const f of ['runtime.js', 'react.js', 'server.js']) write(`.fuseboard/${f}`, fs.readFileSync(path.join(RUNTIME, f), 'utf8'));
-  write('.fuseboard/package.json', '{ "type": "module", "sideEffects": true }\n');
-  write('.fuseboard/manifest.js', `export default ${JSON.stringify(slim)};\nexport const browser = ${JSON.stringify(browser)};\nexport const timeouts = ${JSON.stringify(s.config.timeouts ?? {})};\nexport const refresh = ${JSON.stringify(next.length ? '/fuseboard-refresh' : null)};\n`);
+  const manifest = `export default ${JSON.stringify(slim)};\nexport const browser = ${JSON.stringify(browser)};\nexport const timeouts = ${JSON.stringify(s.config.timeouts ?? {})};\nexport const refresh = ${JSON.stringify(next.length ? '/fuseboard-refresh' : null)};\n`;
+  for (const place of [TOP, ...l.places.filter((x) => x.as === 'ts')]) for (const [f, text] of runtime(place, manifest)) write(`${place.dir}/${f}`, text);
   write('.fuseboard/board.json', JSON.stringify(board, null, 2) + '\n');
   return { board, files, plan: p, survey: s, install: out !== repo && next.length > 0 };
+}
+
+const TOP: Place = { dir: '.fuseboard', as: 'js', ext: '.js' };
+const PARTS = ['runtime', 'react', 'server'];
+
+/** The runtime in the form a place needs: modules and CommonJS side by side, or TypeScript for tsc to turn into either. */
+function runtime(place: Place, manifest: string): [string, string][] {
+  const parts: [string, string][] = [...PARTS.map((f): [string, string] => [f, fs.readFileSync(path.join(RUNTIME, f + '.js'), 'utf8')]), ['manifest', manifest]];
+  const spelt = (text: string, ext: string): string => text.replace(/(["']\.\/(?:runtime|react|server|manifest))\.js(["'])/g, `$1${ext}$2`);
+  if (place.as === 'ts') return parts.map(([f, text]) => [f + '.ts', `// @ts-nocheck\n${spelt(text, place.ext)}`]);
+  const options = { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true };
+  return [
+    ...parts.map(([f, text]): [string, string] => [f + '.js', text]),
+    ...parts.map(([f, text]): [string, string] => [f + '.cjs', spelt(ts.transpileModule(text, { compilerOptions: options }).outputText, '.cjs')]),
+    ['package.json', '{ "type": "module", "sideEffects": true }\n'],
+  ];
 }
 
 // Shares the installed packages with the copy. In a repo of many packages, the ones that are your own have to lead to the

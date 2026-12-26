@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as esbuild from 'esbuild';
 
@@ -44,3 +44,17 @@ export function states(manifest) {
   }
   return out;
 }
+
+/** Bundles src/main.ts and runs it as a server that says which port it took. */
+export async function start(dir, env) {
+  const out = path.join(temp(), 'server.mjs');
+  await esbuild.build({ entryPoints: [path.join(dir, 'src/main.ts')], bundle: true, format: 'esm', platform: 'node', outfile: out, logLevel: 'error' });
+  const child = spawn('node', [out], { env: { ...process.env, ...env } });
+  let log = '';
+  child.stderr.on('data', (d) => (log += d));
+  const port = await new Promise((ok) => child.stdout.on('data', (d) => { const m = String(d).match(/port (\d+)/); if (m) ok(m[1]); }));
+  return { get: async (p) => { const r = await fetch(`http://127.0.0.1:${port}${p}`); return r.status + ' ' + (await r.text()); }, stop: () => child.kill(), log: () => log };
+}
+
+export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+export const until = async (f, ms = 5000) => { const end = Date.now() + ms; for (;;) { if (await f()) return; if (Date.now() > end) throw new Error('gave up waiting for ' + f); await wait(20); } };

@@ -80,7 +80,7 @@ export const knownPackage = (spec: string): Known | null => PACKAGES.find(([re])
 
 /** Turns a web address into the name of whoever answers it. */
 export function knownHost(host: string): Known | null {
-  if (/^(localhost|127\.|0\.0\.0\.0|\[::1\]|.*\.(local|internal|test))/.test(host)) return null;
+  if (/^(localhost$|127\.|0\.0\.0\.0$|\[::1\]$)|\.(localhost|local|internal|test)$/.test(host)) return null;
   const known = HOSTS.find(([re]) => re.test(host))?.[1];
   if (known) return known;
   const parts = host.split('.');

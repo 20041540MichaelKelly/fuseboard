@@ -142,3 +142,44 @@ test('JSX without React is left to plain functions, and unset variables keep the
   only(); assert.equal(mod.Hi(), 'x');
   assert.ok(![...files.values()].some((t) => t.includes('$kept') || t.includes('react.js')));
 });
+
+test('a getter that an unswitched merge added reads as undefined, like any property that is not there', async () => {
+  const { mod, only } = await woven([
+    { 'src/main.ts': "export class Basket {\n  total() { return 1; }\n}\nexport const size = (b: any) => b.size;\n" },
+    { 'src/main.ts': "export class Basket {\n  total() { return 1; }\n  get size() { return 3; }\n}\nexport const size = (b: any) => b.size;\n" },
+  ]);
+  only(1); assert.equal(mod.size(new mod.Basket()), 3);
+  only(); assert.equal(mod.size(new mod.Basket()), undefined);
+});
+
+test('a merge that changes how the package loads is not switched', async () => {
+  const { f } = await woven([
+    { 'package.json': '{"name":"x","type":"module"}', 'src/main.ts': 'export const a = () => 1;\n' },
+    { 'package.json': '{"name":"x","type":"module","exports":"./src/main.ts"}', 'src/main.ts': 'export const a = () => 2;\n' },
+    { 'package.json': '{"name":"x","type":"module","exports":"./src/main.ts","version":"2.0.0"}', 'src/main.ts': 'export const a = () => 3;\n' },
+  ]);
+  assert.match(f(1).locked, /changes "exports" in package\.json/);
+  assert.equal(f(2).locked, null);
+});
+
+test('server actions are wrapped without `this` or `arguments`, which Next.js refuses, and the compiler is told to look away on line one', async () => {
+  const out = temp();
+  const next = '{"name":"x","dependencies":{"next":"16.0.0","react":"19.0.0"}}';
+  const page = (n) => `async function save(form: FormData) {\n  'use server';\n  return ${n};\n}\nexport default function Page() {\n  return <form action={save as any} />;\n}\n`;
+  const { files } = build(repo([
+    { 'package.json': next, 'app/actions.ts': "'use server';\n\nexport async function send(a: string, b: string) {\n  return a + b;\n}\n", 'app/page.tsx': page(1) },
+    { 'app/actions.ts': "'use server';\n\nexport async function send(a: string, b: string) {\n  return b + a;\n}\n", 'app/page.tsx': page(2) },
+  ]), out);
+  const actions = files.get('app/actions.ts'), home = files.get('app/page.tsx');
+  assert.match(actions, /^\/\/ @ts-nocheck\n'use server';\n/);
+  assert.doesNotMatch(actions, /\bthis\b|\barguments\b/);
+  assert.match(actions, /export async function send\(\.\.\.a: any\[\]\)/);
+  assert.match(home, /async function save\(\.\.\.a: any\[\]\): Promise<any> \{\n {2}'use server';\n/);
+});
+
+test('every part has an id of its own, and only addresses on this machine are left out', async () => {
+  const { board } = build(repo([{ 'src/main.ts': "const a: any = {}, b: any = {};\na.get('/x', (q: any) => 1);\nb.get('/x', (q: any) => 2);\na.get('/x', (q: any) => 3);\nexport const one = async () => (await fetch('https://api.testrail.io/v1')).json();\nexport const two = async () => (await fetch('https://queue.internal/v1')).json();\nexport const three = async () => (await fetch('http://localhost:3000/v1')).json();\n" }]), temp());
+  const ids = board.fuses.map((f) => f.id);
+  assert.equal(new Set(ids).size, ids.length, ids.join());
+  assert.deepEqual(ids.filter((x) => x.startsWith('supplier')), ['supplier-testrail']);
+});

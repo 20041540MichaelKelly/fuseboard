@@ -1,6 +1,6 @@
 # Tried on other people's software
 
-These are the checks behind the claims about Hono and Excalidraw, so you can run them yourself. They need Node 22, Chrome and Python with Playwright. Neither project has anything to do with Fuseboard.
+These are the checks behind the claims about Hono, Fastify and Excalidraw, so you can run them yourself. They need Node 22, Chrome and Python with Playwright. None of these projects has anything to do with Fuseboard.
 
 ## Hono, a web framework (commit 4e045df)
 
@@ -14,6 +14,20 @@ These are the checks behind the claims about Hono and Excalidraw, so you can run
 `on` runs Hono's 5,746 tests with switches in and everything on. `off` takes each of the 15 recent merges that can be switched, reverts it for real to get the tests as they would then be, and runs those with only the switch off. Every run passes.
 
 This uses a plain Vitest setup rather than Hono's own, which wants packages newer than its lockfile allows here.
+
+## Fastify, a web framework in CommonJS (commit 683453c)
+
+    git clone https://github.com/fastify/fastify && git -C fastify checkout 683453c
+    (cd fastify && npm install --ignore-scripts)
+    node fastify.mjs "$PWD/fastify" on
+    node fastify.mjs "$PWD/fastify" off
+
+`on` runs Fastify's own tests with switches in and everything on. 2,526 pass, as they do without the switches. `test/http2/closed-response-payload.test.js` timed out on our machine both ways.
+
+`off` takes each of the 6 recent merges that can be switched, as for Hono. Two runs have a failure:
+
+- #7027: one test, from a later merge, fails. It fails the same way after a real `git revert`.
+- db2299c, a version bump: Fastify checks that its version matches `package.json`. A switch changes the code and not that file.
 
 ## Excalidraw, a drawing app (commit c2afe49)
 

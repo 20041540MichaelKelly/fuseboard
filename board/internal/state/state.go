@@ -26,12 +26,13 @@ const restExpires = 11 * time.Minute
 
 // Errors a caller can act on.
 var (
-	ErrNoBoard  = errors.New("there is no such board")
-	ErrNoSwitch = errors.New("there is no such switch on this board")
-	ErrFixed    = errors.New("this one is fixed in place")
-	ErrNeedsWhy = errors.New("this one matters enough that you have to say why")
-	ErrBadBoard = errors.New("a board's name looks like shop/production")
-	ErrBadBuild = errors.New("that isn't a board file")
+	ErrNoBoard   = errors.New("there is no such board")
+	ErrNoSwitch  = errors.New("there is no such switch on this board")
+	ErrFixed     = errors.New("this one is fixed in place")
+	ErrNeedsWhy  = errors.New("this one matters enough that you have to say why")
+	ErrBadBoard  = errors.New("a board's name looks like shop/production")
+	ErrBadBuild  = errors.New("that isn't a board file")
+	ErrBadReport = errors.New("that report doesn't make sense")
 )
 
 var named = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}/[a-z0-9][a-z0-9._-]{0,62}$`)
@@ -69,7 +70,7 @@ type board struct {
 	manifest json.RawMessage
 	fuses    map[string]Fuse
 	history  []journal.Entry
-	watchers map[chan struct{}]struct{}
+	watchers map[chan struct{}]bool // true for a running app, false for a person with the page open
 }
 
 // Boards holds every board. It is safe for concurrent use.
@@ -132,7 +133,7 @@ func (x *board) load(raw []byte) error {
 func (b *Boards) take(e journal.Entry) {
 	x := b.all[e.Board]
 	if x == nil {
-		x = &board{off: map[string]bool{}, tripped: map[string]string{}, resting: map[string]Resting{}, copies: map[string]map[string]time.Time{}, fuses: map[string]Fuse{}, watchers: map[chan struct{}]struct{}{}}
+		x = &board{off: map[string]bool{}, tripped: map[string]string{}, resting: map[string]Resting{}, copies: map[string]map[string]time.Time{}, fuses: map[string]Fuse{}, watchers: map[chan struct{}]bool{}}
 		b.all[e.Board] = x
 	}
 	x.rev = e.Seq
@@ -214,22 +215,23 @@ func (b *Boards) Switch(name, id string, on bool, who, why string) (State, error
 	return x.state(), nil
 }
 
-// Report takes word from a running app.
-func (b *Boards) Report(name, id string, kind journal.Kind, message, from string) error {
+// Report takes word from a running app. It returns the first revision that has taken the news in, so the app
+// knows from when on the board is the one to decide.
+func (b *Boards) Report(name, id string, kind journal.Kind, message, from string) (uint64, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	x, f, err := b.find(name, id)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if f.Locked != nil {
-		return ErrFixed
+		return 0, ErrFixed
 	}
 	e := journal.Entry{Board: name, Kind: kind, ID: id, Who: from, Why: message}
 	switch kind {
 	case journal.Trip:
 		if _, already := x.tripped[id]; already || x.off[id] {
-			return nil
+			return x.rev, nil
 		}
 	case journal.Rest:
 		if x.copies[id] == nil {
@@ -237,18 +239,21 @@ func (b *Boards) Report(name, id string, kind journal.Kind, message, from string
 		}
 		x.copies[id][from] = b.now()
 		if _, already := x.resting[id]; already {
-			return nil
+			return x.rev, nil
 		}
 	case journal.Wake:
 		delete(x.copies[id], from)
 		if _, was := x.resting[id]; !was || len(x.copies[id]) > 0 {
-			return nil
+			return x.rev, nil
 		}
 		e.On = true
 	default:
-		return fmt.Errorf("%q isn't something an app can report", kind)
+		return 0, fmt.Errorf("%w: %q isn't something an app can report", ErrBadReport, kind)
 	}
-	return b.record(e)
+	if err := b.record(e); err != nil {
+		return 0, err
+	}
+	return x.rev, nil
 }
 
 // Tidy forgets services that were resting in copies of the app that have since gone.
@@ -347,7 +352,18 @@ func (b *Boards) Look(name string, events int) (View, error) {
 	}
 	h := slices.Clone(x.history[max(0, len(x.history)-events):])
 	slices.Reverse(h)
-	return View{State: x.state(), Resting: maps.Clone(x.resting), Listening: len(x.watchers), Build: x.manifest, History: h}, nil
+	return View{State: x.state(), Resting: maps.Clone(x.resting), Listening: x.apps(), Build: x.manifest, History: h}, nil
+}
+
+// apps counts the copies of the app on the line, leaving out people with the page open.
+func (x *board) apps() int {
+	n := 0
+	for _, app := range x.watchers {
+		if app {
+			n++
+		}
+	}
+	return n
 }
 
 // Summary is one line in a list of boards.
@@ -367,13 +383,27 @@ func (b *Boards) List() []Summary {
 	out := []Summary{}
 	for _, name := range slices.Sorted(maps.Keys(b.all)) {
 		x := b.all[name]
-		out = append(out, Summary{Name: name, Switches: len(x.fuses), Off: len(x.off), Tripped: len(x.tripped), Resting: len(x.resting), Listening: len(x.watchers)})
+		// Settings are kept for parts that are not in the current build, in case they come back. Nobody can see those, so they don't count.
+		s := Summary{Name: name, Switches: len(x.fuses), Listening: x.apps()}
+		for id := range x.fuses {
+			if x.off[id] {
+				s.Off++
+			}
+			if _, ok := x.tripped[id]; ok {
+				s.Tripped++
+			}
+			if _, ok := x.resting[id]; ok {
+				s.Resting++
+			}
+		}
+		out = append(out, s)
 	}
 	return out
 }
 
-// Watch returns a channel that has something in it whenever the board has changed. Call stop when done.
-func (b *Boards) Watch(name string) (news <-chan struct{}, stop func(), err error) {
+// Watch returns a channel that has something in it whenever the board has changed. app says whether it is a running
+// app that wants to know, rather than a person with the page open. Call stop when done.
+func (b *Boards) Watch(name string, app bool) (news <-chan struct{}, stop func(), err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	x := b.all[name]
@@ -381,7 +411,7 @@ func (b *Boards) Watch(name string) (news <-chan struct{}, stop func(), err erro
 		return nil, nil, ErrNoBoard
 	}
 	w := make(chan struct{}, 1)
-	x.watchers[w] = struct{}{}
+	x.watchers[w] = app
 	return w, func() {
 		b.mu.Lock()
 		defer b.mu.Unlock()

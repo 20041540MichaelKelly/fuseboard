@@ -11,10 +11,12 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/20041540MichaelKelly/fuseboard/board/internal/auth"
 	"github.com/20041540MichaelKelly/fuseboard/board/internal/journal"
@@ -52,8 +54,8 @@ func New(ctx context.Context, b *state.Boards, k *auth.Keeper, ui fs.FS, log *sl
 	s.mux.HandleFunc("GET /v1/boards", s.list)
 	s.mux.HandleFunc("GET "+board, s.guard(auth.Look, s.look))
 	s.mux.HandleFunc("GET "+board+"/state", s.guard(auth.Listen, s.state))
-	s.mux.HandleFunc("GET "+board+"/events", s.guard(auth.Listen, s.events))
-	s.mux.HandleFunc("GET "+board+"/live", s.guard(auth.Look, s.events))
+	s.mux.HandleFunc("GET "+board+"/events", s.guard(auth.Listen, s.events(true)))
+	s.mux.HandleFunc("GET "+board+"/live", s.guard(auth.Look, s.events(false)))
 	s.mux.HandleFunc("POST "+board+"/switch", s.guard(auth.Flip, s.flip))
 	s.mux.HandleFunc("POST "+board+"/report", s.guard(auth.Listen, s.report))
 	s.mux.HandleFunc("PUT "+board+"/manifest", s.guard(auth.Publish, s.publish))
@@ -120,7 +122,7 @@ func (s *Server) explain(w http.ResponseWriter, r *http.Request, err error) {
 		s.refuse(w, http.StatusUnprocessableEntity, err)
 	case errors.As(err, &tooBig):
 		s.refuse(w, http.StatusRequestEntityTooLarge, errors.New("that is too big"))
-	case errors.Is(err, state.ErrBadBoard), errors.Is(err, state.ErrBadBuild), errors.Is(err, errBadRequest), errors.As(err, &syntax), errors.As(err, &wrongType), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, io.EOF):
+	case errors.Is(err, state.ErrBadBoard), errors.Is(err, state.ErrBadBuild), errors.Is(err, state.ErrBadReport), errors.Is(err, errBadRequest), errors.As(err, &syntax), errors.As(err, &wrongType), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, io.EOF):
 		s.refuse(w, http.StatusBadRequest, err)
 	case errors.Is(err, context.Canceled):
 	default:
@@ -222,8 +224,14 @@ func (s *Server) state(w http.ResponseWriter, _ *http.Request, board string, _ a
 }
 
 // events sends the whole state each time it changes. A slow reader misses steps along the way, never the last word.
-func (s *Server) events(w http.ResponseWriter, r *http.Request, board string, _ auth.Who) error {
-	news, stop, err := s.boards.Watch(board)
+func (s *Server) events(app bool) handler {
+	return func(w http.ResponseWriter, r *http.Request, board string, _ auth.Who) error {
+		return s.feed(w, r, board, app)
+	}
+}
+
+func (s *Server) feed(w http.ResponseWriter, r *http.Request, board string, app bool) error {
+	news, stop, err := s.boards.Watch(board, app)
 	if err != nil {
 		return err
 	}
@@ -273,7 +281,7 @@ func (s *Server) flip(w http.ResponseWriter, r *http.Request, board string, who 
 	if err := read(w, r, &in); err != nil {
 		return err
 	}
-	if in.ID == "" || in.On == nil || len(in.Why) > maxWhy {
+	if in.ID == "" || in.On == nil || utf8.RuneCountInString(in.Why) > maxWhy {
 		return fmt.Errorf("%w: it needs an id, on as true or false, and a reason under %d characters", errBadRequest, maxWhy)
 	}
 	st, err := s.boards.Switch(board, in.ID, *in.On, who.Name, strings.TrimSpace(in.Why))
@@ -299,13 +307,8 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request, board string, wh
 	if in.From == "" {
 		in.From = who.Name
 	}
-	if err := s.boards.Report(board, in.ID, journal.Kind(in.Event), clip(in.Message, maxWhy), clip(in.From, 100)); err != nil {
-		if errors.Is(err, state.ErrNoSwitch) || errors.Is(err, state.ErrFixed) || errors.Is(err, state.ErrNoBoard) {
-			return err
-		}
-		if s.boards.Healthy() == nil {
-			return fmt.Errorf("%w: %w", errBadRequest, err)
-		}
+	rev, err := s.boards.Report(board, in.ID, journal.Kind(in.Event), clip(in.Message, maxWhy), clip(in.From, 100))
+	if err != nil {
 		return err
 	}
 	switch journal.Kind(in.Event) {
@@ -315,7 +318,7 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request, board string, wh
 		s.counts.rests.Add(1)
 	case journal.Switch, journal.Wake, journal.Manifest:
 	}
-	w.WriteHeader(http.StatusNoContent)
+	answer(w, http.StatusOK, map[string]uint64{"rev": rev})
 	return nil
 }
 
@@ -341,7 +344,8 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request, board string, w
 }
 
 func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.who.Check(r); err != nil { // the names of your boards are nobody else's business
+	who, err := s.who.Check(r)
+	if err != nil { // the names of your boards are nobody else's business
 		s.refuse(w, http.StatusUnauthorized, err)
 		return
 	}
@@ -354,7 +358,7 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	total("fuseboard_rests_total", "Reports of an outside service not answering.", s.counts.rests.Load())
 	total("fuseboard_refused_total", "Requests turned away.", s.counts.refused.Load())
 	total("fuseboard_failures_total", "Requests that failed because of the board itself.", s.counts.failed.Load())
-	list := s.boards.List()
+	list := slices.DeleteFunc(s.boards.List(), func(b state.Summary) bool { return !who.May(auth.Look, b.Name) })
 	gauge := func(name, help string, v func(state.Summary) int) {
 		_, _ = fmt.Fprintf(w, "# HELP %s %s\n# TYPE %s gauge\n", name, help, name)
 		for _, b := range list {
@@ -364,5 +368,5 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	gauge("fuseboard_off", "Switches that are off.", func(b state.Summary) int { return b.Off })
 	gauge("fuseboard_tripped", "Merges that have tripped.", func(b state.Summary) int { return b.Tripped })
 	gauge("fuseboard_resting", "Outside services that are not answering.", func(b state.Summary) int { return b.Resting })
-	gauge("fuseboard_listeners", "Copies of the app and open pages listening.", func(b state.Summary) int { return b.Listening })
+	gauge("fuseboard_listeners", "Copies of the app listening.", func(b state.Summary) int { return b.Listening })
 }

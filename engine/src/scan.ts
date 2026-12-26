@@ -155,6 +155,8 @@ export class Scanner {
     // JSX only means React where React is installed; other libraries draw with plain functions.
     this.react ??= [...tree].some(([p, id]) => /(^|\/)package\.json$/.test(p) && /"react"\s*:/.test(this.blobs.get(id) || ''));
     const jsx = this.react && /\.[jt]sx$/.test(file);
+    // CommonJS says require() and module.exports where a module says import and export. The two are read the same way.
+    const cjs = /\.[cm]?jsx?$/.test(file) && !ts.isExternalModule(sf);
     const info: FileInfo = { file, text, decls: new Map(), effects: [], exports: [], imports: new Map(), top: new Set(), directive: null, directives: 0 };
 
     const owner = (sym: ts.Symbol | undefined): string | null => ownerOf(sym, checker, rel, (f) => tree.has(f) && isSource(f));
@@ -180,7 +182,12 @@ export class Scanner {
         if (skip?.(node)) return;
         if (ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node)) return;
         if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) return;
-        if (ts.isIdentifier(node)) { use(node, nested); return; }
+        if (cjs && isRequire(node)) {
+          const spec = (node.arguments[0] as ts.StringLiteralLike).text, at = node.expression;
+          refs.push({ at: at.getStart(sf), end: at.end, name: 'require', target: null, shorthand: false, nested, called: true, building: false, isNew: false, viaNamespace: false, written: false, guarded: guarded(at, root), jsx: false, imp: { local: 'require', spec, what: '*', from: this.resolve(file, spec, tree) } });
+          return;
+        }
+        if (ts.isIdentifier(node)) { if (!cjs || !isModuleObject(node)) use(node, nested); return; }
         const inner = node !== body && ((ts.isFunctionLike(node) && !runsNow(node)) || (ts.isPropertyDeclaration(node) && !isStatic(node)));
         ts.forEachChild(node, (c) => visit(c, nested || inner));
       };
@@ -190,7 +197,7 @@ export class Scanner {
         if (id.text === 'fetch' && ts.isCallExpression(p) && p.expression === id) fetches.set(root, [...(fetches.get(root) || []), { at: id.getStart(sf), end: id.end }]);
         const sym = shorthand ? checker.getShorthandAssignmentValueSymbol(p) : checker.getSymbolAtLocation(id);
         if (!sym) return;
-        const imp = (sym.declarations || []).find(isImportName);
+        const imp = (sym.declarations || []).find((d): d is ImportName | Required => isImportName(d) || (cjs && !!requiredBy(d)));
         const target = owner(sym);
         if (!target && !imp) return;
         const declares = (sym.declarations || []).some((d) => ts.getNameOfDeclaration(d as ts.Declaration) === id);
@@ -210,7 +217,8 @@ export class Scanner {
       return refs;
     };
 
-    const binding = (d: ImportName): Binding => {
+    const binding = (d: ImportName | Required): Binding => {
+      if (!isImportName(d)) { const { spec, what } = requiredBy(d)!; return { local: (d.name as ts.Identifier).text, spec, what, from: this.resolve(file, spec, tree) }; }
       const decl = ts.findAncestor(d, ts.isImportDeclaration)!;
       const spec = (decl.moduleSpecifier as ts.StringLiteral).text;
       const what = ts.isImportSpecifier(d) ? (d.propertyName || d.name).text : ts.isNamespaceImport(d) ? '*' : 'default';
@@ -232,8 +240,14 @@ export class Scanner {
         if (c.namedBindings) ts.isNamespaceImport(c.namedBindings) ? each(c.namedBindings) : c.namedBindings.elements.forEach(each);
         return;
       }
+      if (cjs) {
+        const names = requiredNames(st);
+        if (names) { for (const d of names) { const b = binding(d); info.imports.set(b.local, b); } return; }
+        const out = handedOut(st);
+        if (out) { for (const { as, id } of out) info.exports.push({ norm: as === 'default' ? 'default ' + id.text : `${as}: ${id.text}`, target: owner(checker.getSymbolAtLocation(id)), line: line(sf, st) }); return; }
+      }
       if (ts.isInterfaceDeclaration(st) || ts.isTypeAliasDeclaration(st) || mods(st).some((m) => m.kind === ts.SyntaxKind.DeclareKeyword)) return;
-      if (ts.isExportDeclaration(st) || (ts.isExportAssignment(st) && ts.isIdentifier(st.expression))) {
+      if (ts.isExportDeclaration(st) || (ts.isExportAssignment(st) && !st.isExportEquals && ts.isIdentifier(st.expression))) {
         if ('isTypeOnly' in st && st.isTypeOnly) return;
         const from = ts.isExportDeclaration(st) && st.moduleSpecifier ? ' from ' + (st.moduleSpecifier as ts.StringLiteral).text : '';
         const add = (what: string, target: string | null) => info.exports.push({ norm: what + from, target, line: line(sf, st) });
@@ -258,7 +272,7 @@ export class Scanner {
         start, end: st.end, code: codeStart(st, sf), nameAt: d.id ? d.id.getStart(sf) : -1, nameEnd: d.id ? d.id.end : -1,
         exported: !!d.exported, isDefault: !!d.isDefault, form: d.form, text, line: line(sf, st),
         norm: norm(st, sf), refs: refsOf(st, d.body, d.kind === 'class' ? member : null), fetches: fetches.get(st) || [], hooks: /\buse(?:Memo|Callback)\s*\(/.test(text.slice(start, st.end)),
-        shape: () => shapeAt(d.id || d.body || st), header: header(ts.isFunctionDeclaration(st) ? st : d.body, sf),
+        shape: () => shapeAt(d.id || d.body || st), directive: directiveOf(d.body), header: header(ts.isFunctionDeclaration(st) ? st : d.body, sf),
       };
       info.decls.set(d.name, own);
       if (d.kind !== 'class' || !ts.isClassDeclaration(st)) return;
@@ -299,6 +313,11 @@ function header(f: ts.Node | undefined, sf: ts.SourceFile): string | undefined {
   return `${f.typeParameters?.length ? `<${list(f.typeParameters)}>` : ''}(${list(f.parameters)})${f.type ? `: ${f.type.getText(sf)}` : ''}`;
 }
 
+function directiveOf(f: ts.Node | undefined): string | undefined {
+  const first = f && ts.isFunctionLike(f) && 'body' in f && f.body && ts.isBlock(f.body) ? f.body.statements[0] : undefined;
+  return first && ts.isExpressionStatement(first) && ts.isStringLiteral(first.expression) && /^use (server|cache)/.test(first.expression.text) ? first.expression.text : undefined;
+}
+
 // Where the declaration itself begins, past any `export default`.
 function codeStart(st: ts.Statement, sf: ts.SourceFile): number {
   if (ts.isExportAssignment(st)) return st.expression.getStart(sf);
@@ -316,11 +335,77 @@ type ImportName = ts.ImportSpecifier | ts.ImportClause | ts.NamespaceImport;
 const isImportName = (d: ts.Node): d is ImportName => ts.isImportSpecifier(d) || ts.isImportClause(d) || ts.isNamespaceImport(d);
 const mods = (n: ts.Node): readonly ts.ModifierLike[] => ('modifiers' in n && (n.modifiers as ts.NodeArray<ts.ModifierLike> | undefined)) || [];
 
+// ---- CommonJS.
+
+type Required = ts.VariableDeclaration | ts.BindingElement;
+const isRequire = (n: ts.Node | undefined): n is ts.CallExpression => !!n && ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'require' && n.arguments.length === 1 && ts.isStringLiteralLike(n.arguments[0]!);
+const isExportsObject = (n: ts.Node): boolean => (ts.isIdentifier(n) && n.text === 'exports') || (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'module' && n.name.text === 'exports');
+const isModuleObject = (id: ts.Identifier): boolean => (id.text === 'exports' && !ts.isPropertyAccessExpression(id.parent)) || isExportsObject(id) || isExportsObject(id.parent);
+
+/** `const x = require('y')`, `const x = require('y').z` and `const { z: x } = require('y')` do the job of an import. */
+function requiredNames(st: ts.Node): Required[] | null {
+  if (!ts.isVariableStatement(st) || !ts.isSourceFile(st.parent)) return null;
+  const out: Required[] = [];
+  for (const d of st.declarationList.declarations) {
+    const from = d.initializer && ts.isPropertyAccessExpression(d.initializer) ? d.initializer.expression : d.initializer;
+    if (!isRequire(from)) return null;
+    if (ts.isIdentifier(d.name)) { out.push(d); continue; }
+    if (from !== d.initializer || !ts.isObjectBindingPattern(d.name)) return null;
+    for (const e of d.name.elements) { if (e.dotDotDotToken || e.initializer || !ts.isIdentifier(e.name) || (e.propertyName && !ts.isIdentifier(e.propertyName))) return null; out.push(e); }
+  }
+  return out;
+}
+
+function requiredBy(d: ts.Node): { spec: string; what: string } | null {
+  if (!ts.isVariableDeclaration(d) && !ts.isBindingElement(d)) return null;
+  const st = ts.findAncestor(d, ts.isVariableStatement);
+  if (!st || !requiredNames(st)?.includes(d)) return null;
+  const init = (ts.isVariableDeclaration(d) ? d : ts.findAncestor(d, ts.isVariableDeclaration)!).initializer!;
+  const call = (ts.isPropertyAccessExpression(init) ? init.expression : init) as ts.CallExpression;
+  const what = ts.isBindingElement(d) ? ((d.propertyName ?? d.name) as ts.Identifier).text : ts.isPropertyAccessExpression(init) ? init.name.text : '*';
+  return { spec: (call.arguments[0] as ts.StringLiteralLike).text, what };
+}
+
+/** `module.exports = x`, `module.exports = { x, y: z }` and `exports.y = z` do the job of an export, as long as they only pass names along. */
+function handedOut(st: ts.Node): { as: string; id: ts.Identifier }[] | null {
+  if (!ts.isExpressionStatement(st) || !ts.isBinaryExpression(st.expression) || st.expression.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return null;
+  const { left, right } = st.expression;
+  if (isExportsObject(left)) {
+    if (ts.isIdentifier(left)) return null; // `exports = x` changes nothing outside
+    if (ts.isIdentifier(right)) return [{ as: 'default', id: right }];
+    if (!ts.isObjectLiteralExpression(right)) return null;
+    const out: { as: string; id: ts.Identifier }[] = [];
+    for (const p of right.properties) {
+      if (ts.isShorthandPropertyAssignment(p)) out.push({ as: p.name.text, id: p.name });
+      else if (ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && ts.isIdentifier(p.initializer)) out.push({ as: p.name.text, id: p.initializer });
+      else return null;
+    }
+    return out;
+  }
+  return ts.isPropertyAccessExpression(left) && isExportsObject(left.expression) && ts.isIdentifier(right) ? [{ as: left.name.text, id: right }] : null;
+}
+
+/** What a property of module.exports stands for, when it only passes a name along. */
+function passedAlong(d: ts.Declaration, checker: ts.TypeChecker): ts.Symbol | undefined {
+  if (!/\.[cm]?jsx?$/.test(d.getSourceFile().fileName)) return undefined;
+  const whole = ts.isObjectLiteralExpression(d.parent) && ts.isBinaryExpression(d.parent.parent) && isExportsObject(d.parent.parent.left);
+  if (whole && ts.isShorthandPropertyAssignment(d)) return checker.getShorthandAssignmentValueSymbol(d);
+  if (whole && ts.isPropertyAssignment(d) && ts.isIdentifier(d.initializer)) return checker.getSymbolAtLocation(d.initializer);
+  const set = ts.isBinaryExpression(d) ? d : ts.isBinaryExpression(d.parent) ? d.parent : undefined;
+  return set && ts.isPropertyAccessExpression(set.left) && isExportsObject(set.left.expression) && ts.isIdentifier(set.right) ? checker.getSymbolAtLocation(set.right) : undefined;
+}
+
 /** The top-level declaration a symbol belongs to, if it is one of ours. */
 export function ownerOf(sym: ts.Symbol | undefined, checker: ts.TypeChecker, rel: (s: ts.SourceFile) => string, ours: (file: string) => boolean): string | null {
   if (!sym) return null;
   if (sym.flags & ts.SymbolFlags.Alias) sym = checker.getAliasedSymbol(sym);
-  const d = sym.valueDeclaration;
+  let d = sym.valueDeclaration;
+  for (let hop = 0; d?.parent && hop < 5; hop++) {
+    let next = passedAlong(d, checker);
+    if (!next) break;
+    if (next.flags & ts.SymbolFlags.Alias) next = checker.getAliasedSymbol(next);
+    d = next.valueDeclaration;
+  }
   if (!d?.parent) return null;
   const file = rel(d.getSourceFile());
   if (!ours(file)) return null;
@@ -380,6 +465,7 @@ function describe(st: ts.Statement, jsx: boolean): Described | null {
   }
   if (ts.isEnumDeclaration(st)) return { name: st.name.text, id: st.name, exported, form: 'enum', kind: 'value' };
   if (ts.isExportAssignment(st)) {
+    if (st.isExportEquals) return null;
     const e = bare(st.expression);
     if (ts.isArrowFunction(e) || ts.isFunctionExpression(e)) return { name: 'default', body: e, exported: true, isDefault: true, form: 'expr', async: isAsync(e), kind: 'fn' };
     return pure(e) ? { name: 'default', exported: true, isDefault: true, form: 'expr', kind: 'fixed', harmless: true, reason: 'is a default-exported value' } : null;

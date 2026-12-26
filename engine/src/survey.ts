@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import ts from 'typescript';
-import { blobs, git } from './history.js';
+import { git } from './history.js';
 import { isSource, ownerOf } from './scan.js';
 import { knownHost, knownPackage, words, type Known } from './catalog.js';
 import type { Blank, Config, Decl, FeatureFuse, FeatureKind, Ref } from './types.js';
@@ -37,12 +37,12 @@ const HOPS_FROM_A_PAGE = 3;
 const JOB_PLACES = /(^|[/.-])(jobs?|crons?|tasks?|workers?|schedul\w*)([/.-]|$)/i;
 
 export function survey(p: Plan): Survey {
-  const { head, scanner, tree, cache } = p;
+  const { head, scanner, tree } = p;
   const repo = scanner.repo;
   const program = scanner.program;
   const checker = program.getTypeChecker();
   const rel = (s: ts.SourceFile): string => path.relative(repo, s.fileName).split(path.sep).join('/');
-  const read = (f: string): string | undefined => { const id = tree.get(f); return id && blobs(repo, [id], cache).get(id); };
+  const read = p.read;
   const json = (f: string): Record<string, unknown> => { try { return JSON.parse(read(f) || '{}') as Record<string, unknown>; } catch { return {}; } };
   const config = json('fuseboard.json') as Config;
   const ignored = (config.ignore || []).map((g) => new RegExp('^' + g.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*/g, '\0').replace(/\*/g, '[^/]*').replace(/\0/g, '.*')));
@@ -356,7 +356,8 @@ export function survey(p: Plan): Survey {
   const taken = new Set<string>();
   for (const f of found) {
     const base = `${f.kind}-${slug(f.kind === 'endpoint' || f.kind === 'page' ? f.label.replace(/^\/$/, 'home') : f.name)}`;
-    const id = taken.has(base) ? `${base}-${createHash('sha256').update(f.where + f.detail).digest('hex').slice(0, 4)}` : base;
+    let id = taken.has(base) ? `${base}-${createHash('sha256').update(f.where + f.detail).digest('hex').slice(0, 4)}` : base;
+    for (let k = 2; taken.has(id); k++) id = `${base}-${k}`; // the same route set up twice in one file, say
     taken.add(id);
     ids.set(f, id);
   }

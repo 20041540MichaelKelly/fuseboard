@@ -110,7 +110,7 @@ func TestEachRoleCanDoItsOwnJobAndNoOther(t *testing.T) {
 		{"GET", live, "", map[string]int{"Una": 200, "Vic": 200}},
 		{"GET", live + "/state", "", map[string]int{"app": 200}},
 		{"POST", live + "/switch", `{"id":"reviews","on":false}`, map[string]int{"Una": 200}},
-		{"POST", live + "/report", `{"id":"214","event":"trip","message":"boom"}`, map[string]int{"app": 204}},
+		{"POST", live + "/report", `{"id":"214","event":"trip","message":"boom"}`, map[string]int{"app": 200}},
 		{"PUT", live + "/manifest", build, map[string]int{"ci": 204}},
 	} {
 		for _, who := range []string{"", "Una", "Vic", "app", "ci"} {
@@ -153,8 +153,8 @@ func TestItRemembersAfterARestart(t *testing.T) {
 	r.want(204, "ci", "PUT", live+"/manifest", build)
 	r.want(200, "Una", "POST", live+"/switch", `{"id":"reviews","on":false,"why":"wrong stars"}`)
 	r.want(200, "Una", "POST", live+"/switch", `{"id":"reviews","on":false}`) // already off: nothing new to write down
-	r.want(204, "app", "POST", live+"/report", `{"id":"214","event":"trip","message":"boom","from":"pod-1"}`)
-	r.want(204, "app", "POST", live+"/report", `{"id":"214","event":"trip","message":"boom","from":"pod-2"}`)
+	r.want(200, "app", "POST", live+"/report", `{"id":"214","event":"trip","message":"boom","from":"pod-1"}`)
+	r.want(200, "app", "POST", live+"/report", `{"id":"214","event":"trip","message":"boom","from":"pod-2"}`)
 	r.stop()
 	r = start(t, dir)
 	s := r.want(200, "app", "GET", live+"/state", "")
@@ -175,7 +175,7 @@ func TestAServiceIsRestingUntilTheLastCopySaysItIsBack(t *testing.T) {
 	r := start(t, t.TempDir())
 	r.want(204, "ci", "PUT", live+"/manifest", build)
 	say := func(event, from string) {
-		r.want(204, "app", "POST", live+"/report", `{"id":"reviews","event":"`+event+`","message":"no answer","from":"`+from+`"}`)
+		r.want(200, "app", "POST", live+"/report", `{"id":"reviews","event":"`+event+`","message":"no answer","from":"`+from+`"}`)
 	}
 	resting := func() bool { return strings.Contains(r.want(200, "Vic", "GET", live, ""), `"resting":{"reviews"`) }
 	say("rest", "pod-1")
@@ -298,4 +298,101 @@ func TestHeadersAndHealth(t *testing.T) {
 			t.Fatalf("no %q in\n%s", want, m)
 		}
 	}
+}
+
+func open(t *testing.T) *httptest.Server {
+	t.Helper()
+	b, err := state.Open(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = b.Close() })
+	if err := b.Publish("shop/production", []byte(build), "ci"); err != nil {
+		t.Fatal(err)
+	}
+	k, err := auth.New("", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := httptest.NewServer(server.New(t.Context(), b, k, fstest.MapFS{}, slog.New(slog.DiscardHandler)))
+	t.Cleanup(s.Close)
+	return s
+}
+
+func TestABoardWithNoTokensIgnoresOtherWebsites(t *testing.T) {
+	s := open(t)
+	here := strings.TrimPrefix(s.URL, "http://")
+	for name, c := range map[string]struct {
+		host   string
+		header map[string]string
+		want   int
+	}{
+		"a script on this machine":            {here, nil, 200},
+		"the board's own page":                {here, map[string]string{"Origin": s.URL, "Sec-Fetch-Site": "same-origin"}, 200},
+		"a container on this machine":         {"host.docker.internal:4100", nil, 200},
+		"another website":                     {here, map[string]string{"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"}, 401},
+		"another website, old browser":        {here, map[string]string{"Origin": "https://evil.example"}, 401},
+		"another program's page on localhost": {here, map[string]string{"Origin": "http://localhost:3000", "Sec-Fetch-Site": "same-site"}, 401},
+		"a name pointed at this machine":      {"evil.example:4100", map[string]string{"Origin": "http://evil.example:4100", "Sec-Fetch-Site": "same-origin"}, 401},
+	} {
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, s.URL+"/v1/boards/shop/production/switch", strings.NewReader(`{"id":"reviews","on":false}`))
+		req.Host = c.host
+		for k, v := range c.header {
+			req.Header.Set(k, v)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if res.StatusCode != c.want {
+			t.Errorf("%s: got %d, wanted %d", name, res.StatusCode, c.want)
+		}
+	}
+}
+
+func TestOnlyAppsCountAsListening(t *testing.T) {
+	r := start(t, t.TempDir())
+	defer r.stop()
+	r.want(204, "ci", "PUT", live+"/manifest", build)
+	hold := func(who, path string) {
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, r.url+path, nil)
+		req.Header.Set("Authorization", "Bearer "+r.tokens[who])
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = res.Body.Close() })
+		if _, err := bufio.NewReader(res.Body).ReadString('\n'); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hold("Vic", live+"/live")
+	hold("app", live+"/events")
+	if got := r.want(200, "Vic", "GET", live, ""); !strings.Contains(got, `"listening":1,`) {
+		t.Errorf("a person looking was counted as an app: %s", got)
+	}
+}
+
+func TestSettingsForPartsThatAreGoneAreKeptButNotCounted(t *testing.T) {
+	r := start(t, t.TempDir())
+	defer r.stop()
+	r.want(204, "ci", "PUT", live+"/manifest", build)
+	r.want(200, "Una", "POST", live+"/switch", `{"id":"reviews","on":false}`)
+	r.want(204, "ci", "PUT", live+"/manifest", `{"version":1,"app":{"name":"shop"},"fuses":[{"id":"214","name":"x","label":"#214","needs":[],"locked":null}]}`)
+	if got := r.want(200, "Vic", "GET", "/v1/boards", ""); !strings.Contains(got, `"off":0`) {
+		t.Errorf("a part nobody can see was counted: %s", got)
+	}
+	r.want(204, "ci", "PUT", live+"/manifest", build)
+	if got := r.want(200, "Vic", "GET", "/v1/boards", ""); !strings.Contains(got, `"off":1`) {
+		t.Errorf("a part that came back forgot it was off: %s", got)
+	}
+}
+
+func TestAReasonIsMeasuredInLetters(t *testing.T) {
+	r := start(t, t.TempDir())
+	defer r.stop()
+	r.want(204, "ci", "PUT", live+"/manifest", build)
+	r.want(200, "Una", "POST", live+"/switch", `{"id":"reviews","on":false,"why":"`+strings.Repeat("é", 500)+`"}`)
+	r.want(400, "Una", "POST", live+"/switch", `{"id":"reviews","on":true,"why":"`+strings.Repeat("é", 501)+`"}`)
 }

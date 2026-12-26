@@ -39,5 +39,6 @@ fs.writeFileSync(path.join(out, 'shops.js'), await bundle(plain, 'plainShop') + 
 fs.writeFileSync(path.join(out, 'found.js'), `window.FOUND = ${JSON.stringify(board, null, 1).replace(/</g, '\\u003c')};\n`);
 for (const f of ['board.js', 'board.css']) fs.copyFileSync(path.join(here, '../board/internal/web', f), path.join(out, f));
 fs.copyFileSync(path.join(here, 'index.html'), path.join(out, 'index.html'));
+for (const f of ['fuseboard-demo.mp4', 'fuseboard-demo.jpg']) fs.copyFileSync(path.join(here, '../docs', f), path.join(out, f));
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`The page is in ${path.relative(process.cwd(), out)}: ${board.fuses.length} breakers`);

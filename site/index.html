@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Fuseboard</title>
-<meta name="claude:search" content="Fuseboard: a pitch and working demo for company leaders. Two copies of the same online shop run side by side; you break a supplier or a bad release and one shop fails while the other switches off only the broken part. Below it, an electrical fuse board of the shop's features that can be flipped, real outage examples, a cost calculator, a 30-day trial plan and honest limits. Blue page, white board, yellow buttons. Similar to feature flags, kill switches, circuit breakers.">
+<meta name="claude:search" content="Fuseboard: a pitch and working demo for company leaders. Two copies of the same online shop run side by side; you break a supplier or a bad release and one shop fails while the other switches off only the broken part. Below it, an electrical fuse board of the shop's features that can be flipped, real outage examples, a cost calculator, a 30-day trial plan, a two-minute video and honest limits. Blue page, white board, yellow buttons. Similar to feature flags, kill switches, circuit breakers.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="board.css">
@@ -96,6 +96,19 @@ a{color:inherit}
 </div></section>
 
 <style>
+.film{background:#f4f5f3;color:#15202b;color-scheme:light}
+.film .in{display:grid;gap:18px}
+.film h2{margin-bottom:10px}
+.film video{display:block;width:100%;height:auto;aspect-ratio:16/9;border-radius:12px;background:#1557b0}
+@media(min-width:940px){.film .in{grid-template-columns:minmax(0,1fr) minmax(0,2.6fr);gap:36px;align-items:center}}
+</style>
+<section class="band film"><div class="in">
+  <div><h2>The whole idea in two minutes</h2>
+  <p>The same shops, a bad release that switches itself off, and a person switching something off by hand. It has a voice, and captions if you can't play sound.</p></div>
+  <video controls playsinline preload="metadata" poster="fuseboard-demo.jpg" src="fuseboard-demo.mp4" aria-label="Fuseboard demo, two minutes, with captions"></video>
+</div></section>
+
+<style>
 .read{background:var(--deep)}
 .read .lead{margin:10px 0 22px;color:#eaf1fb}
 .found{display:grid;gap:12px}
@@ -111,6 +124,7 @@ a{color:inherit}
   <p class="lead">Your engineers don't rewrite anything or add a line. Fuseboard reads the code, works out which parts there are and which lean on which, and puts a switch on each one it can. It did this for three open-source products it had never seen.</p>
   <div class="found" id="found"></div>
   <p class="proof">Excalidraw got a harder test. It ran in a real browser with Fuseboard in it, and all 72 of its switches, 64 features and 8 recent changes, were flipped one at a time. The app kept working every time.</p>
+  <p class="proof">Two web frameworks that other software is built on, Hono and Fastify, were run against their own tests with Fuseboard in them. Every test that passed before still passed: 8,272 in all.</p>
 </div></section>
 
 <style>
