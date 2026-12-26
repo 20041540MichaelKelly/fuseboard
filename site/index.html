@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fuseboard</title>
+<meta name="claude:search" content="Fuseboard: a pitch and working demo for company leaders. Two copies of the same online shop run side by side; you break a supplier or a bad release and one shop fails while the other switches off only the broken part. Below it, an electrical fuse board of the shop's features that can be flipped, real outage examples, a cost calculator, a 30-day trial plan and honest limits. Blue page, white board, yellow buttons. Similar to feature flags, kill switches, circuit breakers.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="board.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#1557b0,#0c2f63);--deep:light-dark(#0e4189,#082247);--card:light-dark(#fff,#13233a);--ink:light-dark(#15202b,#e9eef5);--soft:light-dark(#4f5b66,#a9b6c5);--earth:#ffd400;--bad:#d3222a;--cond:'Barlow Semi Condensed',Barlow,system-ui,sans-serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:#fff;font:400 17px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,60px) max(5vw,16px)}
+.in{max-width:1180px;margin:auto}
+h1,h2,h3{font-family:var(--cond);font-weight:700;line-height:1.08;margin:0;text-wrap:balance}
+h2{font-size:clamp(28px,4vw,40px)}
+h3{font-size:22px;line-height:1.2}
+p{margin:0;max-width:66ch}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--earth);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{padding-top:clamp(18px,3vw,40px)}
+.top h1{font-size:clamp(32px,5vw,52px)}
+.top .lead{font-size:clamp(17px,2vw,20px);margin:8px 0 16px;max-width:56ch}
+.stage{display:grid;gap:18px;align-items:start}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pair figure{margin:0;display:flex;flex-direction:column}
+.pair figcaption{font:700 17px/1.2 var(--cond);margin-bottom:6px}
+.shop{background:#fff;color:#1e2a24;border-radius:12px;overflow:hidden;height:440px;color-scheme:light;font-size:15px;line-height:1.35;position:relative}
+.shop::before{content:'Larkfield';display:block;background:#1b372f;color:#fff;font:700 16px/34px var(--cond);padding:0 10px}
+.shop .product{padding-bottom:10px}
+.shop .picture{display:block;width:100%;height:auto}
+.shop h1{font-size:18px;line-height:1.15;margin:8px 10px 0;color:inherit}
+.shop p{margin:3px 10px 0}
+.shop .price{font-weight:700;font-size:17px}
+.shop .stars{color:#56584e;font-size:14px}.shop .stars span:first-child{color:#b36a00;letter-spacing:1px;margin-right:4px}
+.shop .arrives{color:#1f6a50;font-weight:600;font-size:14px}
+.shop button{font:700 15px/1.1 Barlow,system-ui,sans-serif;cursor:pointer}
+.shop .buy{display:block;width:calc(100% - 20px);min-height:44px;margin:8px 10px 0;border:0;border-radius:8px;background:#1b372f;color:#fff}
+.shop .buy:disabled{opacity:.6}
+.shop .bought{background:#e2f0e8;color:#1b4a37;font-weight:700;padding:11px 10px;border-radius:8px;margin-top:8px}
+.shop .gift{margin:6px 10px 0;font-size:14px;color:#56584e}.shop .gift summary{cursor:pointer;min-height:26px}
+.shop .gift textarea{width:100%;font:16px Barlow,system-ui,sans-serif;border:1px solid #8b959d;border-radius:6px;min-height:44px}
+.shop .gift button{min-height:44px;border:1px solid #8b959d;border-radius:6px;background:#fff;color:inherit;padding:0 12px}
+.shop .goes h2{font-size:15px;margin:6px 10px 2px;color:inherit}
+.shop .goes ul{list-style:none;margin:0;padding:0 10px}
+.shop .goes li{display:flex;justify-content:space-between;gap:8px;font-size:14px}
+.shop .broken{margin:0;position:absolute;inset:34px 0 0;display:grid;place-content:center;text-align:center;padding:16px;background:#f3efe9;color:#6b1d18;font-weight:600;font-size:16px}
+.shop .loading{padding:20px 10px;color:#56584e}
+.tally{display:grid;grid-template-columns:1fr auto;gap:0 10px;margin:8px 0 0;font-size:15px;line-height:1.4}
+.tally dt,.tally dd{margin:0}.tally dd{font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+.tally .hurt{color:#ffe37a}
+.break{display:grid;gap:8px;margin:14px 0 0}
+.break button{font:700 17px/1.2 var(--cond);min-height:48px;padding:8px 14px;border:0;border-radius:8px;background:var(--earth);color:#15202b;cursor:pointer;text-align:left}
+.break button[aria-pressed=true]{background:#fff;box-shadow:inset 6px 0 0 var(--bad)}
+.break #right{background:none;color:#fff;box-shadow:inset 0 0 0 2px #fff}
+#story{margin:12px 0 0;min-height:6.4em;font-size:17px;line-height:1.45}
+.note{font-size:15px;color:#dbe7f8;margin-top:14px}
+.own h2{font-size:26px;margin-bottom:4px}.own>p{margin-bottom:12px}
+@keyframes seen{0%,45%{box-shadow:0 0 0 3px #ffd400}100%{box-shadow:0 0 0 3px #ffd40000}}
+.seen{animation:seen 1.4s ease-out;border-radius:6px}
+@media(min-width:430px){.break{grid-template-columns:1fr 1fr}}
+@media(min-width:940px){.shop{height:520px}.stage>div:first-child{position:sticky;top:16px}.stage{grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:32px}}
+</style>
+<section class="band top"><div class="in">
+  <h1>When one part breaks, switch off that part</h1>
+  <p class="lead">Here is the same online shop twice. The one on the right has Fuseboard in it. Break something and watch them both.</p>
+  <div class="stage">
+    <div>
+      <div class="pair">
+        <figure><figcaption>As most shops are</figcaption><div class="shop" id="shop0"></div><dl class="tally" id="tally0"></dl></figure>
+        <figure><figcaption>With Fuseboard</figcaption><div class="shop" id="shop1"></div><dl class="tally" id="tally1"></dl></figure>
+      </div>
+      <div class="break" role="group" aria-label="Break something">
+        <button type="button" id="ratings" aria-pressed="false">The ratings company goes down</button>
+        <button type="button" id="email" aria-pressed="false">Receipt emails stop working</button>
+        <button type="button" id="saturday" aria-pressed="false">A bad release meets its first Saturday</button>
+        <button type="button" id="right">Put it all right</button>
+      </div>
+      <p id="story" role="status">Both shops are taking orders.</p>
+    </div>
+    <div class="own">
+      <h2>The shop's fuse board</h2>
+      <p>Nobody drew this. Fuseboard read the shop's code and found every part of it. Flip any breaker and the shop on the right changes.</p>
+      <div id="board"></div>
+    </div>
+  </div>
+  <p class="note">The shop, its visitors and its suppliers are made up. The rest is real: two copies of the same code are running in this page and answering real requests.</p>
+</div></section>
+
+<style>
+.read{background:var(--deep)}
+.read .lead{margin:10px 0 22px;color:#eaf1fb}
+.found{display:grid;gap:12px}
+.found article{background:var(--card);color:var(--ink);border-radius:12px;padding:16px 18px}
+.found .big{font:700 52px/1.05 var(--cond);margin-top:8px;font-variant-numeric:tabular-nums}
+.found p{line-height:1.35}
+.found p+p{color:var(--soft);font-size:16px;margin-top:6px}
+.proof{margin-top:20px}
+@media(min-width:760px){.found{grid-template-columns:repeat(3,minmax(0,1fr))}}
+</style>
+<section class="band read"><div class="in">
+  <h2>It works on software you already have</h2>
+  <p class="lead">Your engineers don't rewrite anything or add a line. Fuseboard reads the code, works out which parts there are and which lean on which, and puts a switch on each one it can. It did this for three open-source products it had never seen.</p>
+  <div class="found" id="found"></div>
+  <p class="proof">Excalidraw got a harder test. It ran in a real browser with Fuseboard in it, and all 72 of its switches, 64 features and 8 recent changes, were flipped one at a time. The app kept working every time.</p>
+</div></section>
+
+<style>
+.hours{background:#f4f5f3;color:#15202b;color-scheme:light}
+.hours .lead{margin:10px 0 22px}
+.out{display:grid;gap:22px;max-width:900px}
+.out .bar{height:40px;border-radius:5px;background:#cfd4d0;margin:8px 0;overflow:hidden}
+.out .bar b{display:block;height:100%;background:#d3222a;color:#fff;font:700 18px/40px var(--cond);padding-left:12px;white-space:nowrap}
+.hours a{color:#0e4189}
+.hours .after{margin-top:22px}
+</style>
+<section class="band hours"><div class="in">
+  <h2>Careful companies have lost hours to one bad part</h2>
+  <p class="lead">Both of these published what went wrong. Both decided afterwards that they needed more switches.</p>
+  <div class="out">
+    <div><h3>Google Cloud, 12 June 2025</h3><div class="bar"><b style="width:100%">7 hours 27 minutes</b></div>
+      <p>New code crashed two weeks after it went in. Google's report says it had no feature flag, a switch of its own, and that with one "the issue would have been caught in staging". It promised one for every change to its most critical software. <a href="https://status.cloud.google.com/incidents/ow5i3PPK96RduMcb1SsW">Google's report</a></p></div>
+    <div><h3>Cloudflare, 18 November 2025</h3><div class="bar"><b style="width:77.4%">5 hours 46 minutes</b></div>
+      <p>One feature read a file that was too big, and took the whole network's front door down with it. Adding more switches for individual features was on Cloudflare's list of fixes. <a href="https://blog.cloudflare.com/18-november-2025-outage/">Cloudflare's report</a></p></div>
+  </div>
+  <p class="after">AI is adding to the pressure. Google's 2025 survey of nearly 5,000 technology professionals found that teams using it ship more, and that what they ship is less stable. <a href="https://cloud.google.com/blog/products/ai-machine-learning/announcing-the-2025-dora-report">The survey</a></p>
+  <p class="after">Fuseboard would not have saved either company, because it doesn't cover the languages those systems are written in. What it offers is the thing both of them went back and asked for.</p>
+</div></section>
+
+<style>
+.cost form{display:grid;gap:14px;margin:20px 0 0}
+.cost label{display:grid;gap:4px;font-weight:600}
+.cost input{font:600 20px Barlow,system-ui,sans-serif;min-height:48px;border:0;border-radius:8px;padding:0 14px;background:#fff;color:#15202b;width:100%}
+.sum{display:grid;gap:6px 24px;margin-top:22px;border-top:2px solid #fff6;padding-top:18px}
+.sum b{display:block;font:700 clamp(36px,7vw,60px)/1.05 var(--cond);font-variant-numeric:tabular-nums}
+.cost .note{margin-top:16px}
+@media(min-width:680px){.cost form{grid-template-columns:repeat(3,minmax(0,1fr))}.sum{grid-template-columns:1fr 1fr}}
+</style>
+<section class="band cost"><div class="in">
+  <h2>What it's worth, on your own numbers</h2>
+  <form id="sums">
+    <label for="sales">Online sales in a year, €<input id="sales" inputmode="numeric" autocomplete="off" value="20,000,000"></label>
+    <label for="minutes">Minutes to undo a bad release today<input id="minutes" inputmode="numeric" autocomplete="off" value="45"></label>
+    <label for="times">Bad days in a year<input id="times" inputmode="numeric" autocomplete="off" value="6"></label>
+  </form>
+  <div class="sum" aria-live="polite"><p><b id="today"></b>of sales pass through while you wait for fixes today</p><p><b id="then"></b>if switching off takes one minute</p></div>
+  <p class="note">The starting figures are only an example. This is sales at risk, spread evenly over the year. Some customers come back, and a bad hour in December costs more than one in March.</p>
+</div></section>
+
+<style>
+.ask{background:var(--deep)}
+.ask ol{list-style:none;margin:22px 0 0;padding:0;display:grid;gap:18px}
+.ask li{border-top:2px solid var(--earth);padding-top:10px}
+.ask li b{font:700 20px/1.2 var(--cond);display:block;margin-bottom:4px}
+.ask .need{margin-top:24px}
+@media(min-width:760px){.ask ol{grid-template-columns:repeat(4,minmax(0,1fr));gap:22px}}
+</style>
+<section class="band ask"><div class="in">
+  <h2>What to say yes to: one app, 30 days</h2>
+  <ol>
+    <li><b>First day</b>Fuseboard reads one app. It changes nothing and sends nothing out of the building. You get a report of what could take that app down today.</li>
+    <li><b>First week</b>It goes into the test copy of the app. The team flips every switch and writes down anything it got wrong.</li>
+    <li><b>Weeks two to four</b>It goes live with everything on. You choose who may flip switches, and each flip is recorded with their name.</li>
+    <li><b>Day 30</b>You decide, from three facts: how often it was used, how long it took from "something's wrong" to "it's off", and what it got wrong.</li>
+  </ol>
+  <p class="need">It needs one engineer to run it and one small service to host. If you stop, you build the app the way you did before, and Fuseboard is gone.</p>
+</div></section>
+
+<style>
+.qa dl{margin:20px 0 0;display:grid;gap:18px 40px}
+.qa dt{font:700 21px/1.2 var(--cond);margin-bottom:4px}
+.qa dd{margin:0;max-width:66ch;color:#eaf1fb}
+@media(min-width:760px){.qa dl{grid-template-columns:1fr 1fr}}
+</style>
+<section class="band qa"><div class="in">
+  <h2>What you should ask</h2>
+  <dl>
+    <div><dt>Has anyone run this in production?</dt><dd>No. It is new. It has been tested hard, on its own and on other people's software, but no company runs on it yet. That is why the first step only reads.</dd></div>
+    <div><dt>What if Fuseboard itself goes down?</dt><dd>Your app carries on with the last settings it was given. That was tested by killing Fuseboard while an app was running.</dd></div>
+    <div><dt>Don't we have feature flags already?</dt><dd>Flags work where somebody thought to add one first, and they stay in the code until somebody takes them out. LaunchDarkly now has an <a href="https://launchdarkly.com/blog/release-autopilot-releases-that-run-themselves/">AI that writes them for you</a>. Fuseboard covers the parts nobody flagged, and leaves nothing in your code.</dd></div>
+    <div><dt>What can't it switch off?</dt><dd>Your database, the look of the page, and anything that runs once when the app starts. Those breakers are blank and say why. Switching something off also doesn't undo what it already did.</dd></div>
+    <div><dt>Does it cover everything we run?</dt><dd>No. It covers software written in JavaScript or TypeScript, which runs many websites and some of the services behind them. Go, Java, .NET and Python are not covered yet.</dd></div>
+    <div><dt>Who can flip a switch?</dt><dd>Only people you name. Each flip is kept in a record that shows if anyone alters it, and it can be posted to your team chat. The most important switches ask for a reason first.</dd></div>
+  </dl>
+  <p class="note">For your engineers: <a href="https://github.com/20041540MichaelKelly/fuseboard">the code, the tests and how to try it</a></p>
+</div></section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="shops.js"></script>
+<script src="found.js"></script>
+<script type="module">
+import { mountBoard } from './board.js';
+{
+const $ = (id) => document.getElementById(id);
+const down = new Set();
+const answers = { ratings: () => ({ stars: 4.6, count: 212 }), suggestions: () => [{ id: 'scarf', name: 'Lambswool scarf', cents: 4500 }], cards: () => ({ reference: 'L' + (4100 + Math.floor(Math.random() * 900)) }), email: () => ({}) };
+
+// Two shops, each with its own server and its own line to the made-up suppliers.
+const sides = [window.plainShop, window.wovenShop].map((make, i) => {
+  const side = { orders: 0, away: 0, charged: 0 };
+  const go = async (url, init) => {
+    const text = String(url);
+    if (text.startsWith('/')) return side.shop.app.request(text, init);
+    const who = new URL(text).host.split('.')[1].replace('-co', '');
+    await new Promise((r) => setTimeout(r, 15));
+    if (down.has(who)) throw new TypeError('Failed to fetch');
+    if (who === 'cards') side.charged++;
+    return Response.json(answers[who]());
+  };
+  side.shop = make(go);
+  side.shop.clock.now = () => new Date(down.has('saturday') ? '2026-12-19T12:00:00Z' : '2026-12-16T12:00:00Z');
+  side.open = side.shop.mount($('shop' + i));
+  return side;
+});
+const [plain, woven] = sides;
+
+async function visitor(side, buys) {
+  const page = await side.shop.app.request('/api/products/harbour-coat');
+  if (!page.ok) { side.away++; return; }
+  if (!buys) return;
+  const r = await side.shop.app.request('/api/orders', { method: 'POST', body: JSON.stringify({ id: 'harbour-coat', card: 'tok', email: 'someone@example.com' }) });
+  if (r.ok) side.orders++; else side.away++;
+}
+const tally = () => sides.forEach((s, i) => {
+  const lost = s.charged - s.orders - (s.mine || 0);
+  $('tally' + i).innerHTML = `<dt>Orders taken</dt><dd>${s.orders}</dd><dt${s.away ? ' class="hurt"' : ''}>Turned away</dt><dd${s.away ? ' class="hurt"' : ''}>${s.away}</dd>${lost > 0 ? `<dt class="hurt">Charged, no order</dt><dd class="hurt">${lost}</dd>` : ''}`;
+});
+let n = 0;
+async function arrive() { const buys = n++ % 3 === 0; await Promise.all(sides.map((s) => visitor(s, buys))); tally(); }
+const quiet = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1500 : 320;
+const shown = () => { const r = $('shop0').getBoundingClientRect(); return !document.hidden && r.bottom > -400 && r.top < innerHeight + 400; };
+(async function open() { for (;;) { if (shown()) await arrive(); await new Promise((r) => setTimeout(r, quiet)); } })();
+
+// The board, made from what Fuseboard found in the shop's own code.
+const board = window.fuseboard;
+const now = () => {
+  const s = board.status();
+  return { build: window.FOUND, off: s.filter((f) => f.off).map((f) => f.id), tripped: Object.fromEntries(s.filter((f) => f.tripped).map((f) => [f.id, f.tripped])), resting: Object.fromEntries(s.filter((f) => f.resting).map((f) => [f.id, { message: f.resting }])) };
+};
+const light = (e) => { if (!e) return; e.classList.remove('seen'); void e.offsetWidth; e.classList.add('seen'); setTimeout(() => e.classList.remove('seen'), 1400); };
+const reopen = () => setTimeout(() => { woven.open(); setTimeout(() => light($('shop1')), 200); }, 60);
+const ui = mountBoard($('board'), { now, direct: true, hello: 'Flip one and see what happens.', flip: (ids, on) => { for (const id of ids) board.set(id, on); reopen(); } });
+board.subscribe(() => ui.draw());
+
+const STORIES = {
+  ratings: 'The company that supplies the star ratings has stopped answering. On the left, the whole page waits on it, so nobody can buy a coat. On the right, Fuseboard stopped asking after three failed tries. The stars are missing and the shop is open.',
+  email: 'Receipts can\'t be sent. On the left, the card is charged and then the order fails, over and over. On the right, orders go through and only the receipt is skipped.',
+  saturday: 'A change to the delivery message went out on Wednesday and nobody noticed it can\'t handle Saturdays. On the left, every product page crashes. On the right, that one change switched itself off, and the old message is back.',
+};
+const buy = () => sides.forEach((s, i) => { const b = $('shop' + i).querySelector('.buy'); if (b) { b.click(); } });
+for (const id of Object.keys(STORIES)) $(id).onclick = async () => {
+  const on = !down.has(id);
+  if (on) down.add(id); else { down.delete(id); }
+  $(id).setAttribute('aria-pressed', String(on));
+  if (!on) { mend(id); return; }
+  $('story').textContent = STORIES[id];
+  // Fuseboard has to see it fail a few times first, and those visitors do lose out.
+  for (let i = 0; i < 4; i++) { n = 0; await arrive(); }
+  sides.forEach((s) => s.open());
+  if (id === 'email') setTimeout(() => { const was = sides.map((s) => s.charged); buy(); setTimeout(() => sides.forEach((s, i) => { if (/Bought/.test($('shop' + i).textContent)) s.mine = (s.mine || 0) + 1; void was; }), 400); }, 250);
+};
+const FUSE = { ratings: 'supplier-ratings-co', email: 'supplier-email-co', saturday: '214' };
+function mend(id) { board.set(FUSE[id], true); sides.forEach((s) => s.open()); $('story').textContent = down.size ? STORIES[[...down].at(-1)] : 'Both shops are taking orders.'; }
+$('right').onclick = () => { down.clear(); for (const id of Object.keys(STORIES)) $(id).setAttribute('aria-pressed', 'false'); for (const f of board.status()) board.set(f.id, true); sides.forEach((s) => { s.orders = s.away = s.charged = s.mine = 0; s.open(); }); tally(); $('story').textContent = 'Both shops are taking orders.'; };
+tally();
+
+const REAL = [['Excalidraw', 'a drawing app', 172653, 64, 64], ['Documenso', 'a document-signing service', 257350, 443, 451], ['Outline', 'a company wiki', 293677, 264, 267]];
+$('found').innerHTML = REAL.map(([name, what, lines, can, all]) => `<article><h3>${name}, ${what}</h3><div class="big">${can}</div><p>of its ${all} parts can be switched off</p><p>${lines.toLocaleString('en')} lines read</p></article>`).join('');
+
+const figure = (id) => Number($(id).value.replace(/[^\d.]/g, '')) || 0;
+const money = (v) => '€' + (v >= 1e6 ? (v / 1e6).toFixed(1).replace(/\.0$/, '') + ' million' : Math.round(v).toLocaleString('en'));
+const sums = () => { const rate = figure('sales') / 525600; $('today').textContent = money(rate * figure('minutes') * figure('times')); $('then').textContent = money(rate * Math.min(1, figure('minutes')) * figure('times')); };
+$('sums').oninput = sums; $('sums').onsubmit = (e) => e.preventDefault();
+$('sales').onblur = () => { $('sales').value = figure('sales').toLocaleString('en'); };
+sums();
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('#sums input').forEach(e=>{was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>

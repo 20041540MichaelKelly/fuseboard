@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fuseboard report</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#1557b0;color:#fff;font:500 17px/1.5 Barlow,system-ui,sans-serif}
+main{max-width:1240px;margin:auto;padding:28px 16px 56px}
+h1{font-size:34px;line-height:1.1;margin:0 0 8px}
+h2{font-size:23px;margin:28px 0 8px}
+main>p{max-width:68ch;margin:0 0 12px}
+ul.risk{list-style:none;padding:0;margin:0 0 24px;max-width:80ch}
+ul.risk li{padding:8px 0;border-top:1px solid #fff5}
+/*BOARD.CSS*/
+</style>
+</head>
+<body>
+<main>
+<h1 id="title"></h1>
+<p id="lead"></p>
+<section id="risk" hidden><h2>What could take you down today</h2><p>Each of these is another company or service. If it stops answering, nothing in the code catches it, and the parts listed fail with it.</p><ul class="risk"></ul><p id="own"></p></section>
+<h2>What could be put on a switch</h2>
+<div id="board"></div>
+</main>
+<script>
+/*BOARD.JS*/
+{
+  const build = /*DATA*/null;
+  const features = build.fuses.filter((f) => f.type === 'feature');
+  const can = build.fuses.filter((f) => !f.locked).length;
+  document.getElementById('title').textContent = build.app.name;
+  document.getElementById('lead').textContent = `${build.app.files.toLocaleString('en')} files and ${build.app.lines.toLocaleString('en')} lines were read on ${new Date(build.app.built).toLocaleDateString('en-IE', { day: 'numeric', month: 'long', year: 'numeric' })}. Of ${build.fuses.length} parts found, ${can} could be switched off one at a time.`;
+  const own = features.filter((f) => f.kind === 'store' && f.takesDown.length);
+  document.getElementById('own').textContent = own.length ? `Your own data matters too, and has no switch: ${list(own.map((f) => `${f.name} is behind ${f.takesDown.length} parts`))}.` : '';
+  const risky = features.filter((f) => f.kind === 'supplier' && f.takesDown.length).sort((a, b) => b.takesDown.length - a.takesDown.length);
+  document.getElementById('risk').hidden = !risky.length;
+  document.querySelector('.risk').append(...risky.map((f) => make('li', { textContent: `${f.name} takes down ${short(f.takesDown.map((x) => features.find((y) => y.id === x).name), 8)}` })));
+  mountBoard(document.getElementById('board'), { now: () => ({ build, off: [], tripped: {}, resting: {} }), locked: true, flip: () => {}, hello: 'Tap a name to see what it does, who would notice and who looks after it.' });
+}
+</script>
+</body>
+</html>

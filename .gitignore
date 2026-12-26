@@ -1,0 +1,9 @@
+node_modules/
+dist/
+build/
+.next/
+*.tsbuildinfo
+fuses.json
+board/fuseboard-board
+/data/
+next-env.d.ts

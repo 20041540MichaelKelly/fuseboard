@@ -1,0 +1,66 @@
+name: ci
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: true }
+
+jobs:
+  board:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: board } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: board/go.mod, cache: false }
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  engine:
+    runs-on: ubuntu-latest
+    strategy: { matrix: { node: [22, 24] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: board/go.mod, cache: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ matrix.node }}" }
+      - run: npm ci
+        working-directory: engine
+      - run: npm test
+        working-directory: engine
+      - run: node site/build.mjs
+
+  next:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npm run build
+        working-directory: engine
+      - run: npm ci && node check.mjs
+        working-directory: examples/next
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f deploy/Dockerfile -t fuseboard-board .
+      - name: It starts, asks for tokens, and keeps its journal between restarts
+        run: |
+          mkdir -m 777 conf && docker run --rm -v "$PWD/conf:/conf" fuseboard-board token -tokens /conf/tokens.json Una operator > una.txt
+          docker run --rm -v "$PWD/conf:/conf" fuseboard-board token -tokens /conf/tokens.json ci publisher > ci.txt
+          sudo chmod a+r conf/tokens.json
+          run() { docker run -d --rm --name board --read-only -p 4100:4100 -v journal:/data -v "$PWD/conf:/etc/fuseboard:ro" fuseboard-board; for i in $(seq 20); do curl -sf localhost:4100/readyz && return; sleep 0.5; done; docker logs board; exit 1; }
+          at=localhost:4100/v1/boards/shop/production
+          run
+          test "$(curl -s -o /dev/null -w '%{http_code}' $at)" = 401
+          curl -sf -X PUT -H "authorization: Bearer $(cat ci.txt)" -d '{"version":1,"app":{"name":"shop"},"fuses":[{"id":"reviews","name":"Reviews","label":"Reviews","needs":[],"locked":null}]}' $at/manifest
+          curl -sf -H "authorization: Bearer $(cat una.txt)" -d '{"id":"reviews","on":false}' $at/switch
+          docker stop board && run
+          curl -sf -H "authorization: Bearer $(cat una.txt)" $at | grep '"off":\["reviews"\]'
+          docker stop board
+          docker run --rm -v journal:/data fuseboard-board verify

@@ -1,0 +1,48 @@
+# One board for Kubernetes. Make the tokens first, then the secret:
+#   fuseboard-board token -tokens tokens.json "Una Byrne" operator "shop/*"
+#   kubectl create secret generic fuseboard-tokens --from-file=tokens.json
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: fuseboard, labels: { app: fuseboard } }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 1Gi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: fuseboard, labels: { app: fuseboard } }
+spec:
+  # One copy only. It keeps a single journal, and a second copy would be turned away.
+  # Apps carry on with their last settings while it restarts.
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: fuseboard } }
+  template:
+    metadata: { labels: { app: fuseboard } }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 65532, fsGroup: 65532, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: board
+          image: ghcr.io/20041540michaelkelly/fuseboard-board:latest # pin this to a version you have tested
+          ports: [{ name: http, containerPort: 4100 }]
+          env:
+            - name: FUSEBOARD_WEBHOOK
+              valueFrom: { secretKeyRef: { name: fuseboard-webhook, key: url, optional: true } }
+          readinessProbe: { httpGet: { path: /readyz, port: http }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 20 }
+          resources: { requests: { cpu: 25m, memory: 32Mi }, limits: { memory: 256Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: tokens, mountPath: /etc/fuseboard, readOnly: true }
+      volumes:
+        - { name: data, persistentVolumeClaim: { claimName: fuseboard } }
+        - { name: tokens, secret: { secretName: fuseboard-tokens } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: fuseboard, labels: { app: fuseboard } }
+spec:
+  selector: { app: fuseboard }
+  ports: [{ name: http, port: 80, targetPort: http }]

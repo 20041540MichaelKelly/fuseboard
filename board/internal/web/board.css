@@ -1,0 +1,40 @@
+.fb{--plate:#f4f5f3;--edge:#c9cdc8;--ink:#15202b;--soft:#4f5b66;--slot:#20272e;--lever:#1f6fdc;--trip:#d3222a;--rest:#c77700;--feel:#ffd400;--pick:#dfe9f8;color-scheme:light;background:var(--plate);color:var(--ink);border-radius:14px;padding:14px;box-shadow:inset 0 0 0 1px #fff,inset 0 0 0 2px var(--edge),0 14px 30px #0003;font:500 15px/1.35 'Barlow Semi Condensed','Barlow',system-ui,sans-serif}
+.fb *{box-sizing:border-box;min-width:0}
+.fb-top{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:0 2px 12px}
+.fb-say{flex:1 1 240px;margin:0;min-height:2.7em;font-size:16px;line-height:1.35}
+.fb-find{font:inherit;font-size:16px;min-height:44px;padding:0 12px;border:1px solid var(--edge);border-radius:8px;background:#fff;color:inherit;flex:0 1 240px}
+.fb-rail{margin:0 0 14px}
+.fb-rail>h3{margin:0 2px 6px;font:700 17px/1.2 inherit;font-family:inherit;display:flex;justify-content:space-between;gap:12px;border-bottom:2px solid var(--edge);padding-bottom:4px}
+.fb-rail>h3 span{font-weight:500;font-size:14px;color:var(--soft)}
+.fb-mods{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:10px 4px;list-style:none;margin:0;padding:0}
+.fb-mod{display:flex;flex-direction:column}
+.fb-mod button{all:unset;box-sizing:border-box;cursor:pointer;display:block;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.fb-body{height:96px;background:linear-gradient(#fff,#e9ebe8);border:1px solid var(--edge);border-radius:4px;position:relative}
+.fb-body::before,.fb-body::after{content:'';position:absolute;left:50%;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:linear-gradient(135deg,#aeb4b0 44%,#6d746f 45% 55%,#aeb4b0 56%)}
+.fb-body::before{top:6px}.fb-body::after{bottom:6px}
+.fb-slot{position:absolute;left:50%;top:20px;width:34px;height:56px;margin-left:-17px;border-radius:4px;background:var(--slot);overflow:hidden}
+.fb-slot i{position:absolute;inset:3px 3px auto;height:29px;border-radius:3px;background:var(--lever);color:#fff;font:700 13px/29px 'Barlow Semi Condensed',system-ui,sans-serif;text-align:center;box-shadow:inset 0 -5px 0 #0003,inset 0 1px 0 #fff6;transition:transform .13s cubic-bezier(.3,0,.2,1.5)}
+.fb-mod[data-s=off] i,.fb-mod[data-s=with] i{transform:translateY(21px);background:#68737c;box-shadow:inset 0 5px 0 #0003}
+.fb-mod[data-s=trip] i{transform:translateY(10px);background:var(--trip)}
+.fb-mod[data-s=rest] i{transform:translateY(10px);background:var(--rest)}
+.fb-mod[data-s=fixed] .fb-body{background:var(--plate)}
+.fb-mod[data-main] .fb-body{background:linear-gradient(#ffe04a,#f7cb00);border-color:#c9a400}
+.fb-mod[data-main] i{background:#15202b}
+.fb-mod button.fb-text{padding:5px 3px 6px;border-radius:4px;overflow-wrap:break-word;hyphens:auto;font-size:14px;line-height:1.2;min-height:44px}
+.fb-text small{display:block;font-size:13px;color:var(--soft)}
+.fb-mod[data-feels] .fb-body{box-shadow:0 0 0 3px var(--feel)}
+.fb-mod[data-picked] .fb-text{background:var(--pick)}
+.fb button:focus-visible,.fb input:focus-visible,.fb textarea:focus-visible{outline:3px solid var(--lever);outline-offset:2px}
+.fb-more{grid-column:1/-1;background:#fff;border:1px solid var(--edge);border-radius:10px;padding:14px 16px;margin:2px 0 6px;font-size:16px;line-height:1.45}
+.fb-more h4{margin:0;font:700 20px/1.2 inherit;font-family:inherit}
+.fb-more p{margin:4px 0 0}
+.fb-more dl{display:grid;grid-template-columns:minmax(90px,max-content) minmax(0,1fr);gap:4px 14px;margin:10px 0 0}
+.fb-more dt{color:var(--soft)}.fb-more dd{margin:0;overflow-wrap:anywhere}
+.fb-more dd.warn{color:#a3161c;font-weight:600}
+.fb-act{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.fb-act input{font:inherit;flex:1 1 200px;min-height:44px;padding:0 12px;border:1px solid #8b959d;border-radius:8px;background:#fff;color:inherit}
+.fb .fb-act button{font:inherit;border:0;cursor:pointer;min-height:44px;padding:0 18px;border-radius:8px;background:#15202b;color:#fff;font-weight:700;display:grid;place-items:center}
+.fb .fb-act button.off{background:var(--trip)}
+.fb .fb-act button[disabled]{opacity:.5;cursor:default}
+@media(min-width:620px){.fb{padding:20px}.fb-rails{display:grid;grid-template-columns:1fr 1fr;gap:0 24px}.fb-rail{grid-column:1/-1}.fb-rail[data-small]{grid-column:auto}.fb-mods{gap:14px 6px;grid-template-columns:repeat(auto-fill,minmax(86px,1fr))}}
+@media(prefers-reduced-motion:reduce){.fb i{transition:none!important}}

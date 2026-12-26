@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fuseboard</title>
+<link rel="stylesheet" href="board.css">
+<style>
+:root{--bg:#1557b0;--deep:#0e4189}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:#fff;font:500 16px/1.5 Barlow,system-ui,sans-serif}
+main{max-width:1240px;margin:auto;padding:20px 16px 56px}
+header{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;margin-bottom:16px}
+h1{font-size:30px;line-height:1.1;margin:0;flex:1 1 auto}
+h2{font-size:21px;margin:28px 0 8px}
+select,input,button.plain{font:inherit;min-height:44px;border-radius:8px;border:0;padding:0 12px;background:#fff;color:#15202b}
+button.plain{background:#ffd400;font-weight:700;cursor:pointer}
+button.quiet{font:inherit;background:none;border:0;color:#fff;text-decoration:underline;min-height:44px;cursor:pointer}
+:focus-visible{outline:3px solid #ffd400;outline-offset:2px}
+#gate{display:flex;flex-wrap:wrap;gap:8px;max-width:560px}
+#gate input{flex:1 1 260px}
+ol{list-style:none;margin:0;padding:0}
+ol li{padding:8px 0;border-top:1px solid #fff4;overflow-wrap:anywhere}
+#line{margin:0;font-size:15px}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1 id="title">Fuseboard</h1>
+  <label><span id="which">Board</span> <select id="boards"></select></label>
+  <p id="line" role="status"></p>
+  <button class="quiet" id="out" type="button" hidden>Sign out</button>
+</header>
+<form id="gate" hidden>
+  <input id="token" type="password" autocomplete="off" aria-label="Your token" placeholder="Your token">
+  <button class="plain">Sign in</button>
+  <p id="wrong" role="alert"></p>
+</form>
+<div id="board"></div>
+<section id="past" hidden><h2>What has happened</h2><ol id="log"></ol></section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
